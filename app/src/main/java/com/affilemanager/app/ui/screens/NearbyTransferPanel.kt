@@ -182,6 +182,9 @@ import kotlin.math.roundToInt
 
 private enum class NearbySendStep { PICK, PAIR }
 
+private const val NEARBY_GROUP_GUIDANCE =
+    "Organizatorius valdo tik iki 10 dalyvių sąrašą. Failai siunčiami tiesiai pasirinktam telefonui."
+
 @Composable
 internal fun NearbyMainActionButtons(
     sendingEnabled: Boolean,
@@ -775,6 +778,7 @@ private fun NearbyGroupDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val memberCount = "${groupState.members.size}/${com.affilemanager.app.transfer.NearbyGroupDirectory.MAX_MEMBERS} dalyvių"
             if (active) {
                 remoteBannerResult?.exceptionOrNull()?.let { LText("Grupės paveikslėlio perskaityti nepavyko", color = MaterialTheme.colorScheme.error) }
                 (if (groupState.status == NearbyGroupStatus.HOSTING) groupAvatar else remoteBannerResult?.getOrNull())?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
@@ -792,12 +796,17 @@ private fun NearbyGroupDialog(
                 NearbyShareActionButton(NearbyShareAction(if (showInvite) "Slėpti" else "Grupės QR kodas",
                     Icons.Rounded.QrCode2, { showInvite = !showInvite }, "nearby_group_add_phone"))
                 if (showInvite) qrBitmap?.let { NearbyQrCard(it, "Grupės QR kodas", "nearby_group_qr") }
+                if (groupState.status == NearbyGroupStatus.HOSTING) {
+                    NearbyShareActionButton(
+                        NearbyShareAction("Tvarkyti įrenginius", Icons.Rounded.PhoneAndroid,
+                            { showManageDevices = true }, "nearby_group_manage_devices"),
+                        supportingLabel = memberCount,
+                    )
+                }
+            } else if (!joining) {
+                LText(NEARBY_GROUP_GUIDANCE, style = MaterialTheme.typography.bodySmall)
             }
-            LText(
-                "Organizatorius valdo tik iki 10 dalyvių sąrašą. Failai siunčiami tiesiai pasirinktam telefonui.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (!joining) NearbyReceiveLocation(viewModel, lanState)
+            if (!joining) NearbyReceiveLocation(viewModel, lanState, showHeading = !active)
             if (!active) {
                 if (!joining) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -867,13 +876,6 @@ private fun NearbyGroupDialog(
                     },
                     scanTag = "nearby_group_scan_qr", findTag = "nearby_group_find_devices", wifiTag = "nearby_group_find_wifi_direct",
                 )
-                AfActionRow {
-                    OutlinedButton(onClick = {
-                        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-                        invitePayload = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                            .take(NearbyPairing.MAX_PAYLOAD_LENGTH)
-                    }) { LText("Įklijuoti") }
-                }
                 Button(
                     onClick = {
                         val invite = parsedInvite?.getOrNull() ?: return@Button
@@ -903,8 +905,8 @@ private fun NearbyGroupDialog(
                         CircularProgressIndicator()
                         LText("Jungiamasi prie grupės")
                     }
-                    NearbyGroupStatus.ERROR -> Unit
-                    else -> LText("${groupState.members.size}/${com.affilemanager.app.transfer.NearbyGroupDirectory.MAX_MEMBERS} dalyvių")
+                    NearbyGroupStatus.JOINED -> LText(memberCount)
+                    else -> Unit
                 }
                 groupState.memberNotice?.let { notice ->
                     LaunchedEffect(notice) {
@@ -916,10 +918,6 @@ private fun NearbyGroupDialog(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium,
                     )
-                }
-                if (groupState.status == NearbyGroupStatus.HOSTING) {
-                    NearbyShareActionButton(NearbyShareAction("Tvarkyti įrenginius", Icons.Rounded.PhoneAndroid,
-                        { showManageDevices = true }, "nearby_group_manage_devices"))
                 }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1204,7 +1202,7 @@ private fun NearbyReceiveDialog(
                     }, onStop = { LanTransferController.stop(context) },
                     copyTag = "nearby_receive_copy", stopTag = "nearby_receive_stop")
             } else LText("Pirmiausia abu telefonai turi būti tame pačiame privačiame tinkle.")
-            NearbyReceiveLocation(viewModel, lanState)
+            NearbyReceiveLocation(viewModel, lanState, showHeading = !activeWebReceiver)
             if (!activeWebReceiver) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1294,7 +1292,6 @@ private fun NearbyReceiveDialog(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                LText("Kitame telefone pasirinkite „Siųsti“ ir nuskaitykite šį kodą.", fontWeight = FontWeight.SemiBold)
                 qrBitmap?.let { bitmap ->
                     NearbyQrCard(bitmap, "Telefono perdavimo QR kodas", "nearby_receive_qr")
                 } ?: CircularProgressIndicator()
@@ -1635,22 +1632,6 @@ internal fun NearbySendDialog(
                     else LText("Toliau")
                 }
             }
-            if (step == NearbySendStep.PAIR) {
-                Button(
-                    onClick = {
-                        val pairing = parsedPairing?.getOrNull() ?: return@Button
-                        val sources = prepared ?: return@Button
-                        scope.launch { startPreparedTransfer(pairing, sources) }
-                    },
-                    enabled = parsedPairing?.isSuccess == true && prepared != null && !loading,
-                    modifier = Modifier.testTag("nearby_start_transfer"),
-                ) {
-                    LText(
-                        if (prepared?.paths?.isEmpty() == true && prepared?.directories?.isEmpty() == true) "Susieti telefonus"
-                        else "Pradėti siuntimą",
-                    )
-                }
-            }
         },
     ) {
         if (step == NearbySendStep.PICK) {
@@ -1989,63 +1970,87 @@ internal fun NearbySendDialog(
                     LText("Ruošiamas siuntimas")
                 }
                 if (connectedPairing == null) {
-                OutlinedTextField(
-                    value = pairingPayload,
-                    onValueChange = { pairingPayload = it.take(NearbyPairing.MAX_PAYLOAD_LENGTH) },
-                    label = { LText("Arba įklijuokite susiejimo kodą") },
-                    minLines = 2,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth().testTag("nearby_pairing_input"),
-                    isError = pairingPayload.isNotBlank() && parsedPairing?.isFailure == true,
-                )
-                NearbyPairingActionButtons(
-                    onScanQr = scanQr,
-                    onFindDevices = {
-                        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) ==
-                            android.content.pm.PackageManager.PERMISSION_GRANTED
-                        if (granted) showNearbyDiscovery = true
-                        else nearbyPermissionLauncher.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
-                    },
-                    onWifiDirect = {
-                        if (WifiDirectController.hasPermission(context)) showWifiDirectDiscovery = true
-                        else wifiDirectPermissionLauncher.launch(wifiDirectPermissions)
-                    },
-                )
-                LText("Gaunančiame telefone atverkite „Gauti“, tada nuskaitykite rodomą QR kodą.")
-                LText("Gavimas atgal į pasirinktą aplanką veiks 15 minučių. Atsijungti galima bendrinimo lange.", style = MaterialTheme.typography.bodySmall)
-                if (wifiDirectConnected) {
-                    LText(
-                        "Wi-Fi Direct prijungtas. Dabar nuskaitykite gavėjo QR kodą.",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
+                    Column(
+                        modifier = Modifier.fillMaxWidth().testTag("nearby_pairing_intro"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LText("Gaunančiame telefone atverkite „Gauti“, tada nuskaitykite rodomą QR kodą.")
+                        LText("Gavimas atgal į pasirinktą aplanką veiks 15 minučių. Atsijungti galima bendrinimo lange.",
+                            style = MaterialTheme.typography.bodySmall)
+                        LText(NEARBY_GROUP_GUIDANCE, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedTextField(
+                        value = pairingPayload,
+                        onValueChange = { pairingPayload = it.take(NearbyPairing.MAX_PAYLOAD_LENGTH) },
+                        label = { LText("Arba įklijuokite susiejimo kodą") },
+                        minLines = 2,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth().testTag("nearby_pairing_input"),
+                        isError = pairingPayload.isNotBlank() && parsedPairing?.isFailure == true,
                     )
-                }
-                val groupPreferences by viewModel.shareScreenPreferences.collectAsStateWithLifecycle()
-                val groupLanState by LanTransferController.state.collectAsStateWithLifecycle()
-                NearbyGroupDialog(
-                    viewModel = viewModel, joining = true,
-                    receiveDirectory = groupPreferences.nearbyReceivePath, receiverName = groupPreferences.receiverName,
-                    groupName = groupPreferences.groupName,
-                    onGroupNameChange = { name -> viewModel.updateShareScreenPreferences { it.copy(groupName = name) } },
-                    groupAvatarUri = groupPreferences.groupAvatarUri,
-                    onGroupAvatarChange = { uri -> viewModel.updateShareScreenPreferences { it.copy(groupAvatarUri = uri) } },
-                    durationMinutes = groupPreferences.durationMinutes,
-                    onDurationMinutesChange = { minutes -> viewModel.updateShareScreenPreferences { it.copy(durationMinutes = minutes) } },
-                    lanState = groupLanState, onDismiss = {},
-                    onSendTo = { target -> prepared?.takeIf { !loading }?.let { sources -> scope.launch { startPreparedTransfer(target, sources) } } },
-                    onSendToMany = { recipients -> prepared?.takeIf { !loading && recipients.isNotEmpty() }?.let { sources ->
-                        scope.launch { startPreparedTransfer(recipients.first(), sources, recipients) }
-                    } },
-                )
-                NearbyNetworkSettingsButton("Atidaryti Wi-Fi nustatymus")
-                parsedPairing?.exceptionOrNull()?.message?.let { LText(it, color = MaterialTheme.colorScheme.error) }
+                    NearbyPairingActionButtons(
+                        onScanQr = scanQr,
+                        onFindDevices = {
+                            val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (granted) showNearbyDiscovery = true
+                            else nearbyPermissionLauncher.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
+                        },
+                        onWifiDirect = {
+                            if (WifiDirectController.hasPermission(context)) showWifiDirectDiscovery = true
+                            else wifiDirectPermissionLauncher.launch(wifiDirectPermissions)
+                        },
+                    )
+                    if (wifiDirectConnected) {
+                        LText(
+                            "Wi-Fi Direct prijungtas. Dabar nuskaitykite gavėjo QR kodą.",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    parsedPairing?.exceptionOrNull()?.message?.let { LText(it, color = MaterialTheme.colorScheme.error) }
                 }
                 parsedPairing?.getOrNull()?.let { pairing ->
                     LText("Gavėjas: ${pairing.receiverName}", fontWeight = FontWeight.SemiBold)
                     LText("Privatus adresas: ${pairing.host}:${pairing.port}", style = MaterialTheme.typography.bodySmall)
                 }
                 error?.let { LText(it, color = MaterialTheme.colorScheme.error) }
+                Button(
+                    onClick = {
+                        val pairing = parsedPairing?.getOrNull() ?: return@Button
+                        val sources = prepared ?: return@Button
+                        scope.launch { startPreparedTransfer(pairing, sources) }
+                    },
+                    enabled = parsedPairing?.isSuccess == true && prepared != null && !loading,
+                    modifier = Modifier.fillMaxWidth().testTag("nearby_start_transfer"),
+                ) {
+                    LText(
+                        if (prepared?.paths?.isEmpty() == true && prepared?.directories?.isEmpty() == true) "Susieti telefonus"
+                        else "Pradėti siuntimą",
+                    )
+                }
+                if (connectedPairing == null) {
+                    val groupPreferences by viewModel.shareScreenPreferences.collectAsStateWithLifecycle()
+                    val groupLanState by LanTransferController.state.collectAsStateWithLifecycle()
+                    NearbyGroupDialog(
+                        viewModel = viewModel, joining = true,
+                        receiveDirectory = groupPreferences.nearbyReceivePath, receiverName = groupPreferences.receiverName,
+                        groupName = groupPreferences.groupName,
+                        onGroupNameChange = { name -> viewModel.updateShareScreenPreferences { it.copy(groupName = name) } },
+                        groupAvatarUri = groupPreferences.groupAvatarUri,
+                        onGroupAvatarChange = { uri -> viewModel.updateShareScreenPreferences { it.copy(groupAvatarUri = uri) } },
+                        durationMinutes = groupPreferences.durationMinutes,
+                        onDurationMinutesChange = { minutes -> viewModel.updateShareScreenPreferences { it.copy(durationMinutes = minutes) } },
+                        lanState = groupLanState, onDismiss = {},
+                        onSendTo = { target -> prepared?.takeIf { !loading }?.let { sources -> scope.launch { startPreparedTransfer(target, sources) } } },
+                        onSendToMany = { recipients -> prepared?.takeIf { !loading && recipients.isNotEmpty() }?.let { sources ->
+                            scope.launch { startPreparedTransfer(recipients.first(), sources, recipients) }
+                        } },
+                    )
+                    NearbyNetworkSettingsButton("Atidaryti Wi-Fi nustatymus")
+                }
             }
         }
     }

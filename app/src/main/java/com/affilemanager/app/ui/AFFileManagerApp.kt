@@ -506,6 +506,7 @@ fun AFFileManagerApp(
             onClose = viewModel::closePreview,
             onDelete = (viewModel::deletePreviewTarget).takeIf { viewModel.canDeletePreview(target) },
             onPrepareEdit = viewModel::prepareFileEdit,
+            onPrepareAsText = viewModel::prepareFileAsText,
             onApplyPdfSignature = viewModel::applyPdfVisualSignature,
             onApplyMediaExport = viewModel::acceptMediaExport,
             onRefreshSignatureLibrary = viewModel::refreshSignatureLibrary,

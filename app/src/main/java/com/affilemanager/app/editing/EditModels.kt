@@ -71,6 +71,7 @@ data class EditSession(
     val workingRevision: FileRevision,
     val lastSavedRevision: FileRevision,
     val usesInternalTextEditor: Boolean,
+    val requiresPlainTextValidation: Boolean = false,
 ) {
     val hasOriginChanges: Boolean get() = !workingRevision.hasSameContent(originRevision)
     val hasUnsavedChanges: Boolean get() = !workingRevision.hasSameContent(lastSavedRevision)

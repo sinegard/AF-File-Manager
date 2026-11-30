@@ -47,6 +47,14 @@ object TextDocumentCodec {
         )
     }
 
+    /** An unknown type must not become editable via the permissive legacy encoding fallback. */
+    internal fun decodePlainText(bytes: ByteArray, forcedEncoding: TextEncoding?): TextDocument {
+        val encoding = forcedEncoding ?: detectBom(bytes) ?: TextEncoding.UTF8
+        val document = decode(bytes, encoding)
+        require(document.text.none { it.isISOControl() && it != '\t' && it != '\n' })
+        return document
+    }
+
     fun encode(document: TextDocument): ByteArray {
         require(document.text.length <= EditLimits.MAX_TEXT_CHARS) { "Text exceeds the editor character limit" }
         val normalized = normalizeLineEndings(document.text)
@@ -66,16 +74,20 @@ object TextDocumentCodec {
     }
 
     private fun detectEncoding(bytes: ByteArray): TextEncoding {
-        return when {
-            bytes.startsWith(TextEncoding.UTF8_BOM.byteOrderMark) -> TextEncoding.UTF8_BOM
-            bytes.startsWith(TextEncoding.UTF16_LE.byteOrderMark) -> TextEncoding.UTF16_LE
-            bytes.startsWith(TextEncoding.UTF16_BE.byteOrderMark) -> TextEncoding.UTF16_BE
+        return detectBom(bytes) ?: when {
             looksLikeUtf16(bytes, littleEndian = true) -> TextEncoding.UTF16_LE
             looksLikeUtf16(bytes, littleEndian = false) -> TextEncoding.UTF16_BE
             canDecodeStrict(bytes, Charsets.UTF_8) -> TextEncoding.UTF8
             canDecodeStrict(bytes, TextEncoding.WINDOWS_1252.charset) -> TextEncoding.WINDOWS_1252
             else -> TextEncoding.ISO_8859_1
         }
+    }
+
+    private fun detectBom(bytes: ByteArray): TextEncoding? = when {
+        bytes.startsWith(TextEncoding.UTF8_BOM.byteOrderMark) -> TextEncoding.UTF8_BOM
+        bytes.startsWith(TextEncoding.UTF16_LE.byteOrderMark) -> TextEncoding.UTF16_LE
+        bytes.startsWith(TextEncoding.UTF16_BE.byteOrderMark) -> TextEncoding.UTF16_BE
+        else -> null
     }
 
     private fun looksLikeUtf16(bytes: ByteArray, littleEndian: Boolean): Boolean {

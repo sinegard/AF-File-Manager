@@ -358,6 +358,7 @@ fun FilePreviewDialog(
     onNextMedia: () -> Unit,
     backgroundPlaylist: List<com.affilemanager.app.media.BackgroundMediaItem> = emptyList(),
     onApplyMediaExport: (com.affilemanager.app.media.editing.MediaExportFile) -> Boolean = { false },
+    onPrepareAsText: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val summaryDateFormat = rememberLocalizedDateTimeFormat(DateFormat.SHORT, DateFormat.SHORT)
@@ -386,7 +387,8 @@ fun FilePreviewDialog(
     var showSplitExtract by remember(source.key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val archiveMaterializedEntry = target is PreviewTarget.ArchiveEntry
-    val internalEditor = !archiveMaterializedEntry && EditabilityRules.supportsInternalText(source.name, source.mimeType(context), source.kind)
+    val sourceMimeType = source.mimeType(context)
+    val internalEditor = !archiveMaterializedEntry && EditabilityRules.supportsInternalText(source.name, sourceMimeType, source.kind)
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val externalEditorAvailable = remember(source.key, archiveMaterializedEntry) {
@@ -523,6 +525,9 @@ fun FilePreviewDialog(
                         sourceKey = source.key,
                         editEnabled = activeEditState?.preparing != true && activeEditState?.saving != true && activeEditState?.modifying != true,
                         hashRunning = hashRunning,
+                        onEditAsText = onPrepareAsText?.takeIf {
+                            editSession == null && target.canOpenAsText(source, sourceMimeType)
+                        },
                         onTrim = if (mediaEditingAvailable) ({ openMediaEditor(MediaEditorMode.TRIM) }) else null,
                         onExtractAudio = if (mediaEditingAvailable && actionSource.kind == EntryKind.VIDEO) ({ openMediaEditor(MediaEditorMode.EXTRACT_AUDIO) }) else null,
                         onCompress = if (mediaEditingAvailable && actionSource.kind == EntryKind.VIDEO) ({ openMediaEditor(MediaEditorMode.COMPRESS) }) else null,
@@ -854,7 +859,8 @@ private fun FileContentPreview(
             if (com.affilemanager.app.apk.SplitApkArchive.isBundle(file)) SplitApkPreview(file, onExtractSplitApk)
             else ApkPreview(file)
         }
-        EditabilityRules.supportsInternalText(source.name, source.mimeType(context), source.kind) -> TextPreview(
+        editState?.session?.usesInternalTextEditor == true ||
+            EditabilityRules.supportsInternalText(source.name, source.mimeType(context), source.kind) -> TextPreview(
             state = editState,
             currentEditState = currentEditState,
             onPrepareEdit = onPrepareEdit,

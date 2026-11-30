@@ -2,6 +2,13 @@
 
 This file records the user-visible changes in AF File Manager releases.
 
+## [0.50.0] - 2026-11-30
+
+- Syncthing’s `.stignore` opens directly in the text editor. Use **Text editor** in the preview menu for unrecognized text files, including files you want to edit and save back over SFTP.
+- Holding a file or folder near the edge of a list or grid selects just that item. Hold and drag to select a range.
+- Phone-sharing instructions are at the top, and **Connect phones** is above the group section. Paste a group code in the field, and find the member count on **Manage devices**, above the receive folder.
+- The turquoise launcher icon now has a curved green tab.
+
 ## [0.49.0] - 2026-11-19
 
 - A new launcher icon: a turquoise folder with two angled cutouts.

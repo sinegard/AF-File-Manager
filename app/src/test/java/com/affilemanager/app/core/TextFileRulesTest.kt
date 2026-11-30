@@ -11,7 +11,7 @@ class TextFileRulesTest {
         val before = Locale.getDefault()
         try {
             Locale.setDefault(Locale.forLanguageTag("tr"))
-            listOf("song.lrc", "film.srt", "caption.VTT", ".bashrc", ".bash_profile", ".zshrc", "script.bash", "style.sass").forEach { name ->
+            listOf("song.lrc", "film.srt", "caption.VTT", ".bashrc", ".bash_profile", ".zshrc", ".stignore", "script.bash", "style.sass").forEach { name ->
                 val kind = FileSystemRules.detectKind(name, null)
                 assertEquals(name, EntryKind.DOCUMENT, kind)
                 assertTrue(name, EditabilityRules.supportsInternalText(name, "application/octet-stream", kind))
@@ -21,7 +21,7 @@ class TextFileRulesTest {
     }
 
     @Test fun binaryAndOfficeFormatsDoNotBecomeTextEditors() {
-        listOf("photo.png", "archive.zip", "program.apk", "document.pdf", "book.docx", "a.bin").forEach { name ->
+        listOf("photo.png", "archive.zip", "program.apk", "document.pdf", "book.docx", "a.bin", ".stingnore").forEach { name ->
             assertFalse(name, TextFileRules.supportsName(name))
             assertFalse(name, EditabilityRules.supportsInternalText(name, "application/octet-stream", EntryKind.OTHER))
         }

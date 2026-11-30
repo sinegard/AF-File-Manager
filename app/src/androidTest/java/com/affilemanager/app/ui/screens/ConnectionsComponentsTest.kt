@@ -1,5 +1,8 @@
 package com.affilemanager.app.ui.screens
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,11 +28,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.geometry.Offset
+import androidx.test.platform.app.InstrumentationRegistry
 import com.affilemanager.app.model.EntryKind
 import com.affilemanager.app.model.FileEntry
 import com.affilemanager.app.network.NetworkProfile
@@ -38,10 +44,12 @@ import com.affilemanager.app.network.RemoteErrorPresenter
 import com.affilemanager.app.network.RemoteOperation
 import com.affilemanager.app.ui.NetworkUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class ConnectionsComponentsTest {
     @get:Rule
@@ -346,15 +354,96 @@ class ConnectionsComponentsTest {
         val entries = (0..4).map { index ->
             RemoteEntry("file-$index.txt", "/remote/file-$index.txt", false, index.toLong(), null)
         }
-        var observedSelection = emptySet<String>()
+        val observedSelection = AtomicReference(emptySet<String>())
+        setRemoteSelectionContent(entries, grid = false, observedSelection)
+
+        val listBounds = compose.onNodeWithTag("remote_list").fetchSemanticsNode().boundsInRoot
+        val firstBounds = compose.onNodeWithTag("remote_entry_${entries[0].path}").fetchSemanticsNode().boundsInRoot
+        val thirdBounds = compose.onNodeWithTag("remote_entry_${entries[2].path}").fetchSemanticsNode().boundsInRoot
+        val start = Offset(firstBounds.center.x - listBounds.left, firstBounds.center.y - listBounds.top)
+        val end = Offset(thirdBounds.center.x - listBounds.left, thirdBounds.center.y - listBounds.top)
+
+        compose.onNodeWithTag("remote_list").performTouchInput {
+            down(start)
+            advanceEventTime(650)
+            moveTo(end)
+            advanceEventTime(100)
+            up()
+        }
+
+        compose.waitUntil(timeoutMillis = 5_000) {
+            observedSelection.get() == entries.take(3).map(RemoteEntry::path).toSet()
+        }
+    }
+
+    @Test
+    fun remoteListStationaryHoldNearEdgeOnlySelectsThePressedEntry() = assertStationaryRemoteHold(grid = false)
+
+    @Test
+    fun remoteGridStationaryHoldNearEdgeOnlySelectsThePressedEntry() = assertStationaryRemoteHold(grid = true)
+
+    private fun assertStationaryRemoteHold(grid: Boolean) {
+        val entries = (0..31).map { index ->
+            val name = "file-${index.toString().padStart(2, '0')}.txt"
+            RemoteEntry(name, "/remote/$name", false, index.toLong(), null)
+        }
+        val expected = entries[12]
+        val observedSelection = AtomicReference(emptySet<String>())
+        val offsetOnScreen = AtomicReference(Offset.Zero)
+        setRemoteSelectionContent(entries, grid, observedSelection, offsetOnScreen)
+        val list = compose.onNodeWithTag(if (grid) "remote_grid" else "remote_list")
+        list.performScrollToIndex(12)
+        val bounds = compose.onNodeWithTag("remote_entry_${expected.path}").fetchSemanticsNode().boundsInWindow
+        val viewport = list.fetchSemanticsNode().boundsInWindow
+        val y = maxOf(bounds.top, viewport.top) + minOf(bounds.height / 4, 10f)
+        val point = Offset(bounds.center.x, y) + offsetOnScreen.get()
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val downAt = SystemClock.uptimeMillis()
+        fun send(action: Int, delta: Float = 0f) {
+            val event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, point.x + delta, point.y, 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                assertTrue("Could not inject touch event $action", automation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
+        }
+        send(MotionEvent.ACTION_DOWN)
+        try {
+            // Advance the Compose test dispatcher while the real pointer is held down.
+            compose.mainClock.advanceTimeBy(900)
+            compose.waitUntil(timeoutMillis = 2_000) { observedSelection.get().isNotEmpty() }
+            send(MotionEvent.ACTION_MOVE, 1f)
+            compose.mainClock.advanceTimeBy(450)
+        } finally {
+            send(MotionEvent.ACTION_UP, 1f)
+        }
+        compose.runOnIdle { assertEquals(setOf(expected.path), observedSelection.get()) }
+    }
+
+    private fun setRemoteSelectionContent(
+        entries: List<RemoteEntry>,
+        grid: Boolean,
+        observedSelection: AtomicReference<Set<String>>,
+        offsetOnScreen: AtomicReference<Offset>? = null,
+    ) {
         compose.setContent {
             MaterialTheme {
+                if (offsetOnScreen != null) {
+                    val view = LocalView.current
+                    androidx.compose.runtime.SideEffect {
+                        val screen = IntArray(2).also(view::getLocationOnScreen)
+                        val window = IntArray(2).also(view::getLocationInWindow)
+                        offsetOnScreen.set(Offset((screen[0] - window[0]).toFloat(), (screen[1] - window[1]).toFloat()))
+                    }
+                }
                 var state by remember {
                     mutableStateOf(
                         NetworkUiState(
                             connectedProfile = profile(),
                             path = "/remote",
                             entries = entries,
+                            grid = grid,
                         ),
                     )
                 }
@@ -374,7 +463,7 @@ class ConnectionsComponentsTest {
                                 if (selected) addAll(paths) else removeAll(paths.toSet())
                             },
                         )
-                        observedSelection = state.selectedPaths
+                        observedSelection.set(state.selectedPaths)
                     },
                     onClearSelection = {},
                     onSelectAll = {},
@@ -393,24 +482,6 @@ class ConnectionsComponentsTest {
                     onDisconnect = {},
                 )
             }
-        }
-
-        val listBounds = compose.onNodeWithTag("remote_list").fetchSemanticsNode().boundsInRoot
-        val firstBounds = compose.onNodeWithTag("remote_entry_${entries[0].path}").fetchSemanticsNode().boundsInRoot
-        val thirdBounds = compose.onNodeWithTag("remote_entry_${entries[2].path}").fetchSemanticsNode().boundsInRoot
-        val start = Offset(firstBounds.center.x - listBounds.left, firstBounds.center.y - listBounds.top)
-        val end = Offset(thirdBounds.center.x - listBounds.left, thirdBounds.center.y - listBounds.top)
-
-        compose.onNodeWithTag("remote_list").performTouchInput {
-            down(start)
-            advanceEventTime(650)
-            moveTo(end)
-            advanceEventTime(100)
-            up()
-        }
-
-        compose.waitUntil(timeoutMillis = 5_000) {
-            observedSelection == entries.take(3).map(RemoteEntry::path).toSet()
         }
     }
 

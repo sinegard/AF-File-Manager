@@ -81,16 +81,20 @@ class EditSessionStore internal constructor(
     fun readText(session: EditSession): String = readTextDocument(session).text
 
     fun readTextDocument(session: EditSession, forcedEncoding: TextEncoding? = null): TextDocument {
-        return readTextFile(session.workingFile, forcedEncoding)
+        return readTextFile(session.workingFile, forcedEncoding, session.requiresPlainTextValidation)
     }
 
     fun readBaseTextDocument(session: EditSession, forcedEncoding: TextEncoding? = null): TextDocument {
         val base = baseFile(session)
         require(base.isFile) { "Original edit base is unavailable" }
-        return readTextFile(base, forcedEncoding)
+        return readTextFile(base, forcedEncoding, session.requiresPlainTextValidation)
     }
 
-    fun readTextFile(file: File, forcedEncoding: TextEncoding? = null): TextDocument {
+    fun readTextFile(
+        file: File,
+        forcedEncoding: TextEncoding? = null,
+        requiresPlainTextValidation: Boolean = false,
+    ): TextDocument {
         require(file.isFile && file.canRead()) { "Text file is unavailable" }
         require(file.length() <= EditLimits.MAX_TEXT_BYTES) { "File is too large for the built-in editor" }
         val output = ByteArrayOutputStream(file.length().toInt().coerceAtLeast(8_192))
@@ -98,13 +102,18 @@ class EditSessionStore internal constructor(
             copyBounded(input, output, EditLimits.MAX_TEXT_BYTES.toLong(), null)
         }
         val bytes = output.toByteArray()
-        return try {
-            TextDocumentCodec.decode(bytes, forcedEncoding)
+        val document = try {
+            if (requiresPlainTextValidation) TextDocumentCodec.decodePlainText(bytes, forcedEncoding)
+            else TextDocumentCodec.decode(bytes, forcedEncoding)
         } catch (error: Throwable) {
             throw IllegalArgumentException("Text could not be decoded using the selected encoding", error)
         } finally {
             bytes.fill(0)
         }
+        if (requiresPlainTextValidation) {
+            require(document.text.length <= EditLimits.MAX_TEXT_CHARS) { "Text exceeds the editor character limit" }
+        }
+        return document
     }
 
     fun stageText(session: EditSession, text: String): EditSession {
@@ -365,8 +374,9 @@ class EditSessionStore internal constructor(
         internalTextEditor: Boolean,
         openSource: () -> InputStream,
     ): EditSession {
+        val byteLimit = if (internalTextEditor) EditLimits.MAX_TEXT_BYTES.toLong() else EditLimits.MAX_FILE_BYTES
         expectedSizeBytes?.let {
-            require(it in 0..EditLimits.MAX_FILE_BYTES) { "File is too large to edit" }
+            require(it in 0..byteLimit) { "File is too large to edit" }
         }
         resetRoot()
         require(root.mkdirs() || root.isDirectory) { "Could not create the edit cache" }
@@ -387,7 +397,7 @@ class EditSessionStore internal constructor(
         try {
             openSource().buffered().use { input ->
                 working.outputStream().buffered().use { output ->
-                    copied = copyBounded(input, output, EditLimits.MAX_FILE_BYTES, digest)
+                    copied = copyBounded(input, output, byteLimit, digest)
                 }
             }
             if (expectedSizeBytes != null) require(copied == expectedSizeBytes) {
@@ -396,7 +406,6 @@ class EditSessionStore internal constructor(
             val revision = FileRevision(copied, modifiedAtMillis, digest.hex())
             working.setLastModified(modifiedAtMillis ?: System.currentTimeMillis())
             if (internalTextEditor) {
-                require(copied <= EditLimits.MAX_TEXT_BYTES) { "File is too large for the built-in editor" }
                 Files.copy(working.toPath(), File(directory, BASE_FILE_NAME).toPath())
             }
             return EditSession(

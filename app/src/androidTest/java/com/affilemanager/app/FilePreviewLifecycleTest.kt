@@ -944,6 +944,30 @@ class FilePreviewLifecycleTest {
     }
 
     @Test
+    fun unknownLocalTextUsesTheSameExplicitEditorAndDoesNotWriteUntilSaved() {
+        val application = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
+        val directory = requireNotNull(application.getExternalFilesDir("editor-unknown"))
+        val source = File.createTempFile("rules-", ".localtype", directory).apply { writeText("original\r\n") }
+        val viewModel = ViewModelProvider(compose.activity)[MainViewModel::class.java]
+        try {
+            compose.runOnUiThread { viewModel.open(LocalFileRepository(application).toEntry(source)) }
+            compose.onNodeWithTag("full-text-editor").assertDoesNotExist()
+            compose.onNodeWithTag("preview_actions_menu").performClick()
+            compose.onNodeWithTag("preview_edit_as_text").assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) { viewModel.fileEditState.value.text == "original\n" }
+
+            replaceEditorText("edited\n")
+            compose.waitUntil(10_000) { viewModel.fileEditState.value.text == "edited\n" }
+            assertEquals("original\r\n", source.readText())
+            compose.onNodeWithTag("save-edit-original").assertIsEnabled().performClick()
+            compose.waitUntil(10_000) { !viewModel.fileEditState.value.saving && source.readText() == "edited\r\n" }
+        } finally {
+            compose.runOnUiThread { viewModel.discardFileEditAndClose() }
+            source.delete()
+        }
+    }
+
+    @Test
     fun textEditorSaveAsRebasesSubsequentSavesToTheChosenPhoneFile() {
         val application = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val fixtureRoot = File(requireNotNull(application.getExternalFilesDir("edit-save-as")), "current")

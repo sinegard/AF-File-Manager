@@ -47,6 +47,7 @@ internal fun PreviewActionsMenu(
     onTrim: (() -> Unit)? = null,
     onExtractAudio: (() -> Unit)? = null,
     onCompress: (() -> Unit)? = null,
+    onEditAsText: (() -> Unit)? = null,
 ) {
     var expanded by remember(sourceKey) { mutableStateOf(false) }
     fun invoke(action: () -> Unit) { expanded = false; action() }
@@ -65,6 +66,13 @@ internal fun PreviewActionsMenu(
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
                 onClick = { invoke(onOpenWith) }, modifier = Modifier.testTag("open-with-action"),
             )
+            onEditAsText?.let { action ->
+                DropdownMenuItem(
+                    text = { LText("Teksto redaktorius") },
+                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                    enabled = editEnabled, onClick = { invoke(action) }, modifier = Modifier.testTag("preview_edit_as_text"),
+                )
+            }
             onSignPdf?.let { action ->
                 DropdownMenuItem(
                     text = { LText("Pasirašyti PDF") },

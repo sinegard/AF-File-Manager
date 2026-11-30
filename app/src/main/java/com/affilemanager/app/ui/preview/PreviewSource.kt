@@ -6,7 +6,9 @@ import android.os.ParcelFileDescriptor
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.affilemanager.app.core.FileSystemRules
+import com.affilemanager.app.editing.EditLimits
 import com.affilemanager.app.editing.EditSession
+import com.affilemanager.app.editing.EditabilityRules
 import com.affilemanager.app.model.ContentFileEntry
 import com.affilemanager.app.model.EntryKind
 import com.affilemanager.app.model.FileEntry
@@ -191,3 +193,11 @@ internal fun PreviewTarget.previewSource(): PreviewSource = when (this) {
     is PreviewTarget.ArchiveEntry -> PreviewSource.Local(file)
     is PreviewTarget.Vault -> PreviewSource.Local(file)
 }
+
+internal fun PreviewTarget.canOpenAsText(source: PreviewSource, mimeType: String): Boolean =
+    (this is PreviewTarget.LocalFile || this is PreviewTarget.RemoteFile ||
+        this is PreviewTarget.ContentFile || this is PreviewTarget.PrivilegedFile) &&
+        source.kind == EntryKind.OTHER && source.isReadable &&
+        EditabilityRules.mayUseExternalEditor(source.kind, source.extension) &&
+        !EditabilityRules.supportsInternalText(source.name, mimeType, source.kind) &&
+        source.sizeBytes?.let { it in 0..EditLimits.MAX_TEXT_BYTES.toLong() } != false

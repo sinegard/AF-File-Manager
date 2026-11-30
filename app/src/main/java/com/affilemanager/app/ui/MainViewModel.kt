@@ -150,6 +150,7 @@ import com.affilemanager.app.workflow.identityKey
 import com.affilemanager.app.ui.preview.RemotePreviewCache
 import com.affilemanager.app.ui.preview.MediaNavigationRules
 import com.affilemanager.app.ui.preview.PreviewSource
+import com.affilemanager.app.ui.preview.canOpenAsText
 import com.affilemanager.app.ui.preview.previewSource
 import com.affilemanager.app.ui.theme.AppColorPalette
 import com.affilemanager.app.ui.theme.AppThemeMode
@@ -3413,7 +3414,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun prepareFileEdit() {
+    fun prepareFileEdit() = prepareFileEdit(openAsText = false)
+
+    fun prepareFileAsText() = prepareFileEdit(openAsText = true)
+
+    private fun prepareFileEdit(openAsText: Boolean) {
         val target = _preview.value ?: return
         if (
             target is PreviewTarget.Archive ||
@@ -3422,6 +3427,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             target is PreviewTarget.Vault
         ) return
         val source = target.previewSource()
+        val context = getApplication<Application>()
+        val mimeType = source.mimeType(context)
+        if (openAsText && !target.canOpenAsText(source, mimeType)) return
         val existing = _fileEditState.value
         if (existing.sourceKey == source.key && (existing.session != null || existing.preparing)) return
 
@@ -3438,9 +3446,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var prepared: EditSession? = null
             try {
                 withContext(Dispatchers.IO) { graph.editSessions.discard(previousSession) }
-                val context = getApplication<Application>()
-                val mimeType = source.mimeType(context)
-                val internalTextEditor = EditabilityRules.supportsInternalText(source.name, mimeType, source.kind)
+                val internalTextEditor = openAsText || EditabilityRules.supportsInternalText(source.name, mimeType, source.kind)
                 val origin = when (target) {
                     is PreviewTarget.LocalFile -> if (target.advancedOrigin) {
                         advancedEditOrigin(target.entry, locallyReadable = true)
@@ -3482,7 +3488,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             modifiedAtMillis = source.modifiedAtMillis,
                             internalTextEditor = internalTextEditor,
                         )
-                    }
+                    }.copy(requiresPlainTextValidation = openAsText)
                 }
                 val document = if (internalTextEditor) withContext(Dispatchers.IO) {
                     graph.editSessions.readTextDocument(requireNotNull(prepared))

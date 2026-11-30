@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 
 /** Same location and collapsed routing controls for a single receiver and a group. */
 @Composable
-internal fun NearbyReceiveLocation(viewModel: MainViewModel, state: LanTransferState) {
+internal fun NearbyReceiveLocation(viewModel: MainViewModel, state: LanTransferState, showHeading: Boolean = true) {
     val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
     val preferences by viewModel.shareScreenPreferences.collectAsStateWithLifecycle()
     val changing by viewModel.nearbyReceiveFolderChanging.collectAsStateWithLifecycle()
@@ -47,12 +47,12 @@ internal fun NearbyReceiveLocation(viewModel: MainViewModel, state: LanTransferS
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.changeNearbyReceiveDirectory(uri.toString(), grant = uri)
     }
-    LText("Gauti failai bus įrašyti į:", style = MaterialTheme.typography.bodySmall)
+    if (showHeading) LText("Gauti failai bus įrašyti į:", style = MaterialTheme.typography.bodySmall)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             OutlinedButton(onClick = { menu = true }, enabled = !changing && state.status != LanTransferStatus.STARTING,
                 modifier = Modifier.fillMaxWidth().testTag("nearby_receive_path")) {
-                Icon(Icons.Rounded.FolderOpen, null)
+                Icon(Icons.Rounded.FolderOpen, contentDescription = if (showHeading) null else uiText("Pasirinkti gavimo aplanką"))
                 NearbyReceivePathLabel(viewModel, preferences.nearbyReceivePath, Modifier.weight(1f).padding(start = 7.dp))
             }
             AfDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

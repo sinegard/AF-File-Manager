@@ -198,31 +198,37 @@ private suspend fun PointerInputScope.detectRangeSelectionDrag(
             cancelled
         } ?: false
         if (cancelledBeforeLongPress == true) return@awaitEachGesture
+        var dragDelta = Offset.Zero
+        var dragging = false
+        fun handleHeldPointer(change: PointerInputChange): Boolean {
+            change.consume()
+            // Only a move while the same pointer is held can extend selection.
+            // Use event-local deltas so layout shifts and release don't count.
+            if (!change.pressed) return false
+            val movement = change.position - change.previousPosition
+            if (movement == Offset.Zero) return true
+            if (!dragging) {
+                dragDelta += movement
+                if (dragDelta.getDistance() <= viewConfiguration.touchSlop) return true
+                dragging = true
+            }
+            latestPosition = change.position
+            applyAt(change.position)
+            updateAutoScroll(change.position)
+            return true
+        }
         try {
             // Select immediately when the hold is recognized. Waiting for the
             // first move would make a stationary long press do nothing and can
             // lose the item where a fast drag started.
-            latestPosition = down.position
             applyAt(down.position)
-            updateAutoScroll(down.position)
 
-            recognitionChange?.let { change ->
-                change.consume()
-                latestPosition = change.position
-                applyAt(change.position)
-                updateAutoScroll(change.position)
-            }
-
-            while (recognitionChange?.pressed != false) {
-                val change: PointerInputChange = awaitPointerEvent(PointerEventPass.Initial)
+            var change = recognitionChange
+            while (change == null || handleHeldPointer(change)) {
+                change = awaitPointerEvent(PointerEventPass.Initial)
                     .changes
                     .firstOrNull { it.id == down.id }
                     ?: break
-                change.consume()
-                latestPosition = change.position
-                applyAt(change.position)
-                updateAutoScroll(change.position)
-                if (!change.pressed) break
             }
         } finally {
             finishGesture()

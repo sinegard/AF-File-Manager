@@ -14,7 +14,7 @@ object TextFileRules {
     )
     private val dotfiles = setOf(
         ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile",
-        ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".inputrc", ".vimrc", ".editorconfig",
+        ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".inputrc", ".vimrc", ".editorconfig", ".stignore",
     )
 
     fun supportsName(name: String): Boolean {

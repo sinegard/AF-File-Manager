@@ -2,6 +2,7 @@ package com.affilemanager.app.editing
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class TextDocumentCodecTest {
@@ -34,5 +35,27 @@ class TextDocumentCodecTest {
         assertEquals(TextEncoding.UTF8_BOM, document.encoding)
         assertEquals(LineEnding.CR, document.lineEnding)
         assertArrayEquals(original, TextDocumentCodec.encode(document))
+    }
+
+    @Test
+    fun openingAnUnknownTypeVerifiesUnicodeAndPreservesEncodingAndLineEndings() {
+        val content = "įrašas\t*\r\n"
+        val utf8 = content.toByteArray()
+        val utf16 = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + content.toByteArray(Charsets.UTF_16LE)
+        for (bytes in listOf(utf8, utf16)) {
+            val document = TextDocumentCodec.decodePlainText(bytes, forcedEncoding = null)
+            assertEquals("įrašas\t*\n", document.text)
+            assertArrayEquals(bytes, TextDocumentCodec.encode(document))
+        }
+    }
+
+    @Test
+    fun openingAnUnknownTypeRejectsMalformedUtf8AndBinaryControls() {
+        assertThrows(java.nio.charset.CharacterCodingException::class.java) {
+            TextDocumentCodec.decodePlainText(byteArrayOf(0xC3.toByte(), 0x28), forcedEncoding = null)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TextDocumentCodec.decodePlainText("text\u0000data".toByteArray(), forcedEncoding = null)
+        }
     }
 }

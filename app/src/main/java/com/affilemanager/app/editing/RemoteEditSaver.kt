@@ -39,7 +39,7 @@ class RemoteEditSaver(private val sessions: EditSessionStore) {
             withContext(Dispatchers.IO) {
                 RemoteTextSnapshot(
                     revision = sessions.revisionFromStream(remoteEntry.modifiedAtMillis, verification::inputStream),
-                    document = sessions.readTextFile(verification, forcedEncoding),
+                    document = sessions.readTextFile(verification, forcedEncoding, session.requiresPlainTextValidation),
                 )
             }
         } finally {

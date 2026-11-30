@@ -45,18 +45,29 @@ internal fun NearbyShareActionButton(
     action: NearbyShareAction,
     modifier: Modifier = Modifier.fillMaxWidth(),
     iconAboveLabel: Boolean = false,
+    supportingLabel: String? = null,
 ) {
     val button = modifier.heightIn(min = 48.dp).testTag(action.tag)
     val padding = PaddingValues(horizontal = if (iconAboveLabel) 12.dp else 16.dp, vertical = 10.dp)
+    val labels: @Composable (Modifier) -> Unit = { labelModifier ->
+        if (supportingLabel == null) {
+            LText(action.label, modifier = labelModifier, textAlign = TextAlign.Center)
+        } else {
+            Column(labelModifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                LText(action.label, textAlign = TextAlign.Center)
+                LText(supportingLabel, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            }
+        }
+    }
     val content: @Composable RowScope.() -> Unit = {
         if (iconAboveLabel) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(action.icon, contentDescription = null, modifier = Modifier.size(20.dp))
-                LText(action.label, textAlign = TextAlign.Center)
+                labels(Modifier)
             }
         } else {
             Icon(action.icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            LText(action.label, modifier = Modifier.padding(start = 7.dp), textAlign = TextAlign.Center)
+            labels(Modifier.padding(start = 7.dp))
         }
     }
     if (action.primary) AfButton(action.onClick, button, action.enabled, contentPadding = padding, content = content)
