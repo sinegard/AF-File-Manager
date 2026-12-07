@@ -73,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
@@ -200,6 +201,24 @@ fun ToolsScreen(
             }
         }
 
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    AppearanceToggle(
+                        label = "Rodyti „Failų vietos“ antraštę",
+                        checked = appearanceSettings.showFileLocationsHeader,
+                        onCheckedChange = viewModel::setShowFileLocationsHeader,
+                        tag = "show_file_locations_header",
+                    )
+                    AppearanceToggle(
+                        label = "Naršymo ir kelio juostos apačioje",
+                        checked = appearanceSettings.browserBarsAtBottom,
+                        onCheckedChange = viewModel::setBrowserBarsAtBottom,
+                        tag = "browser_bars_at_bottom",
+                    )
+                }
+            }
+        }
         item {
             AppearanceSettingsCard(
                 settings = appearanceSettings,
@@ -721,6 +740,19 @@ private fun shizukuStatus(managerDetected: Boolean, running: Boolean, permission
     running -> capabilityLabel(permission)
     managerDetected -> "Programa aptikta, tarnyba nepaleista"
     else -> "Tarnyba nepaleista"
+}
+
+@Composable
+private fun AppearanceToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, tag: String) {
+    val description = uiText(label)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(description, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(tag).semantics { contentDescription = description },
+        )
+    }
 }
 
 @Composable

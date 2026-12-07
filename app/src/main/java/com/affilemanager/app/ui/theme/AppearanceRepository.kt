@@ -36,6 +36,8 @@ data class AppearanceSettings(
     val transparentMenus: Boolean = false,
     val interfaceScalePercent: Int = AppearanceRules.DEFAULT_INTERFACE_SCALE_PERCENT,
     val automaticDualPane: Boolean = true,
+    val showFileLocationsHeader: Boolean = true,
+    val browserBarsAtBottom: Boolean = false,
 )
 
 object AppearanceRules {
@@ -66,6 +68,8 @@ class AppearanceRepository(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_COLOR_PALETTE = "color_palette"
         private const val KEY_AMOLED_BLACK = "amoled_black"
+        private const val KEY_SHOW_FILE_LOCATIONS_HEADER = "show_file_locations_header"
+        private const val KEY_BROWSER_BARS_AT_BOTTOM = "browser_bars_at_bottom"
     }
 
     private val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -86,6 +90,8 @@ class AppearanceRepository(context: Context) {
 
     fun setTransparentMenus(enabled: Boolean) = update { it.copy(transparentMenus = enabled) }
     fun setAutomaticDualPane(enabled: Boolean) = update { it.copy(automaticDualPane = enabled) }
+    fun setShowFileLocationsHeader(visible: Boolean) = update { it.copy(showFileLocationsHeader = visible) }
+    fun setBrowserBarsAtBottom(atBottom: Boolean) = update { it.copy(browserBarsAtBottom = atBottom) }
 
     @Synchronized
     fun setInterfaceScalePercent(percent: Int) {
@@ -115,6 +121,8 @@ class AppearanceRepository(context: Context) {
                 .putInt("wallpaper_shading", updated.wallpaperShading)
                 .putBoolean("transparent_menus", updated.transparentMenus)
                 .putBoolean("automatic_dual_pane", updated.automaticDualPane)
+                .putBoolean(KEY_SHOW_FILE_LOCATIONS_HEADER, updated.showFileLocationsHeader)
+                .putBoolean(KEY_BROWSER_BARS_AT_BOTTOM, updated.browserBarsAtBottom)
                 .putInt("interface_scale_percent", updated.interfaceScalePercent)
                 .putString("custom_colors_v1", updated.customColors.values().take(5).joinToString(",", transform = CustomThemeRules::hex))
                 .putString("custom_colors_v2", updated.customColors.values().joinToString(",", transform = CustomThemeRules::hex))
@@ -138,6 +146,8 @@ class AppearanceRepository(context: Context) {
         wallpaperShading = preferences.getInt("wallpaper_shading", 72).coerceIn(0, 100),
         transparentMenus = preferences.getBoolean("transparent_menus", false),
         automaticDualPane = preferences.getBoolean("automatic_dual_pane", true),
+        showFileLocationsHeader = preferences.getBoolean(KEY_SHOW_FILE_LOCATIONS_HEADER, true),
+        browserBarsAtBottom = preferences.getBoolean(KEY_BROWSER_BARS_AT_BOTTOM, false),
         interfaceScalePercent = AppearanceRules.normalizeInterfaceScale(
             preferences.getInt("interface_scale_percent", AppearanceRules.DEFAULT_INTERFACE_SCALE_PERCENT),
         ),

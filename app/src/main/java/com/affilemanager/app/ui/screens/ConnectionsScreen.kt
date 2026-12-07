@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -104,6 +106,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,6 +139,7 @@ import com.affilemanager.app.network.NetworkProvider
 import com.affilemanager.app.network.RemoteEntry
 import com.affilemanager.app.network.RemoteErrorInfo
 import com.affilemanager.app.ui.MainViewModel
+import com.affilemanager.app.ui.SftpTabItem
 import com.affilemanager.app.ui.NextcloudLoginPhase
 import com.affilemanager.app.ui.NextcloudLoginUiState
 import com.affilemanager.app.data.OptionalFeature
@@ -147,6 +152,7 @@ import com.affilemanager.app.ui.components.DirectoryDisplayMenuItems
 import com.affilemanager.app.ui.components.DirectoryEntryFilter
 import com.affilemanager.app.ui.components.DirectoryEntryFilterDialog
 import com.affilemanager.app.ui.components.DirectoryEntryFilterRules
+import com.affilemanager.app.ui.components.DirectoryBrowserLayout
 import com.affilemanager.app.ui.components.DirectoryBrowserToolbar
 import com.affilemanager.app.ui.components.DirectoryLayoutButton
 import com.affilemanager.app.ui.components.DirectoryDisplaySettingsDialog
@@ -189,7 +195,20 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
     val remoteClipboard by viewModel.remoteClipboard.collectAsStateWithLifecycle()
     val afClipboard by viewModel.afClipboard.collectAsStateWithLifecycle()
     val transferPreferences by viewModel.transferPreferences.collectAsStateWithLifecycle()
-    var documentPasteOptions by remember { mutableStateOf(false) }
+    val pageId = state.browserTabId
+    val pagePath = state.path
+    fun onRemotePage(action: () -> Unit) {
+        if (viewModel.isRemoteBrowserPage(pageId, pagePath)) action()
+    }
+    val tabLayouts = rememberSaveableStateHolder()
+    val liveTabIds = state.sftpTabs.mapTo(linkedSetOf(), SftpTabItem::id)
+    var rememberedTabIds by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(liveTabIds) {
+        (rememberedTabIds - liveTabIds).forEach(tabLayouts::removeState)
+        rememberedTabIds = liveTabIds
+    }
+    var showSftpServers by remember(pageId) { mutableStateOf(false) }
+    var documentPasteOptions by remember(pageId, pagePath) { mutableStateOf(false) }
     val activeLocalState = if (activePanel == com.affilemanager.app.ui.PanelId.LEFT) left else right
     val activeSelection = activeLocalState.selectedPaths
 
@@ -199,16 +218,16 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
         requestedEditor?.let { editingProfile = it; viewModel.consumeNetworkProfileEditor() }
     }
     var deleteProfile by remember { mutableStateOf<NetworkProfile?>(null) }
-    var createRemoteItem by remember { mutableStateOf(false) }
-    var renameRemote by remember { mutableStateOf<RemoteEntry?>(null) }
-    var deleteRemote by remember { mutableStateOf<List<RemoteEntry>?>(null) }
-    var showSync by remember { mutableStateOf(false) }
-    var showUploadPicker by remember { mutableStateOf(false) }
-    var showDisplaySettings by remember { mutableStateOf(false) }
-    var remoteInfo by remember { mutableStateOf<RemoteEntry?>(null) }
+    var createRemoteItem by remember(pageId, pagePath) { mutableStateOf(false) }
+    var renameRemote by remember(pageId, pagePath) { mutableStateOf<RemoteEntry?>(null) }
+    var deleteRemote by remember(pageId, pagePath) { mutableStateOf<List<RemoteEntry>?>(null) }
+    var showSync by remember(pageId, pagePath) { mutableStateOf(false) }
+    var showUploadPicker by remember(pageId, pagePath) { mutableStateOf(false) }
+    var showDisplaySettings by remember(pageId, pagePath) { mutableStateOf(false) }
+    var remoteInfo by remember(pageId, pagePath) { mutableStateOf<RemoteEntry?>(null) }
     val connectionLocationsScroll = rememberLazyListState()
-    LaunchedEffect(state.connectedProfile?.id, state.error, state.loading) {
-        if (state.connectedProfile == null && state.error != null && !state.loading) {
+    LaunchedEffect(state.connectedProfile?.id, state.connectionError, state.connecting) {
+        if (state.connectedProfile == null && state.connectionError != null && !state.connecting) {
             connectionLocationsScroll.scrollToItem(1)
         }
     }
@@ -223,7 +242,7 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item(key = "connection_heading") { NetworkLocationsHeading(viewModel::openNextcloudSetup) }
-                    state.error?.let { error ->
+                    state.connectionError?.let { error ->
                         item(key = "connection_error") { Box(Modifier.testTag("network_connection_error")) { NetworkError(error) } }
                     }
                     if (state.profiles.isEmpty()) {
@@ -240,7 +259,7 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
                     items(state.profiles, key = NetworkProfile::id) { profile ->
                         ProfileCard(
                             profile = profile,
-                            loading = state.loading,
+                            loading = state.connecting,
                             onConnect = { viewModel.connectNetwork(profile) },
                             onEdit = { editingProfile = profile },
                             onDelete = { deleteProfile = profile },
@@ -252,34 +271,50 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
                 }
             }
         } else {
-            Box(modifier = Modifier.fillMaxSize()) {
-                RemoteBrowser(
+            if (state.sftpTabs.isNotEmpty()) {
+                SftpBrowserTabs(state.sftpTabs, pageId, state.connecting, viewModel::activateSftpTab,
+                    viewModel::newSftpTab, viewModel::closeSftpTab, onConnect = {
+                        viewModel.clearRemoteConnectionError()
+                        showSftpServers = true
+                    })
+            }
+            state.connectionError?.takeUnless { showSftpServers }?.let { problem ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("network_connection_error")) {
+                    NetworkError(problem)
+                    TextButton(onClick = viewModel::clearRemoteConnectionError, modifier = Modifier.align(Alignment.End)) {
+                        LText("Uždaryti")
+                    }
+                }
+            }
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val browser: @Composable () -> Unit = {
+                    RemoteBrowser(
                     state = state,
                     localDirectory = activeLocalState.path,
                     onBack = viewModel::navigateRemoteBack,
                     onForward = viewModel::navigateRemoteForward,
                     onUp = viewModel::navigateRemoteUp,
                     onRefresh = { viewModel.refreshRemote() },
-                    onOpen = viewModel::openRemoteEntry,
-                    onDownload = viewModel::remoteDownload,
+                    onOpen = { entry -> onRemotePage { viewModel.openRemoteEntry(entry) } },
+                    onDownload = { entry -> onRemotePage { viewModel.remoteDownload(entry) } },
                     onToggleSelection = viewModel::toggleRemoteSelection,
                     onClearSelection = viewModel::clearRemoteSelection,
                     onSelectAll = viewModel::selectAllRemote,
-                    onDownloadSelected = viewModel::remoteDownloadSelection,
-                    onCopySelected = viewModel::copyRemoteSelection,
+                    onDownloadSelected = { onRemotePage { viewModel.remoteDownloadSelection() } },
+                    onCopySelected = { onRemotePage(viewModel::copyRemoteSelection) },
                     canAddToRemoteClipboard = afClipboard != null,
-                    onAddToRemoteClipboard = viewModel::addRemoteSelectionToClipboard,
+                    onAddToRemoteClipboard = { onRemotePage(viewModel::addRemoteSelectionToClipboard) },
                     localClipboardCount = localClipboard?.takeIf { it.mode == ClipboardMode.COPY }?.paths?.size
                         ?: if (localClipboard == null) afClipboard?.sources?.size ?: 0 else 0,
                     afClipboardCount = afClipboard?.sources?.size ?: 0,
-                    onPasteLocalClipboard = {
+                    onPasteLocalClipboard = { onRemotePage {
                         if (localClipboard == null && afClipboard?.sources?.any { it.location.kind == com.affilemanager.app.workflow.AfLocationKind.DOCUMENT } == true) {
                             val options = transferPreferences.optionsFor(afClipboard?.moveAfterVerifiedCopies == true)
                             if (options.askBeforeTransfer) documentPasteOptions = true else viewModel.pasteDocumentClipboardToRemote(options)
                         } else if (localClipboard == null && afClipboard != null) viewModel.startAfPlanFromClipboard(remoteDestination = true)
                         else viewModel.pasteLocalClipboardToRemote()
-                    },
-                    onPasteToMany = { viewModel.startAfPlanFromClipboard(remoteDestination = true) },
+                    } },
+                    onPasteToMany = { onRemotePage { viewModel.startAfPlanFromClipboard(remoteDestination = true) } },
                     onChooseUpload = { showUploadPicker = true },
                     onCreateFolder = { createRemoteItem = true },
                     onRename = { renameRemote = it },
@@ -291,19 +326,33 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
                     onDisplaySettings = { showDisplaySettings = true },
                     onSort = viewModel::setRemoteSort,
                     onDisconnect = viewModel::disconnectNetwork,
-                    onOpenTerminal = viewModel::openRemoteTerminal,
+                    onOpenTerminal = { onRemotePage(viewModel::openRemoteTerminal) },
                     onOpenOperations = { viewModel.setSection(com.affilemanager.app.ui.AppSection.TOOLS) },
                     onSelectPaths = viewModel::selectRemotePaths,
                     onSetSelection = viewModel::setRemoteSelection,
-                )
+                    )
+                }
+                if (pageId != null && state.sftpTabs.isNotEmpty()) tabLayouts.SaveableStateProvider(pageId, browser)
+                else key(pageId) { browser() }
             }
         }
+    }
+
+    if (showSftpServers && state.sftpTabs.isNotEmpty()) {
+        SftpTabServerPicker(state.profiles.filter { it.protocol == NetworkProtocol.SFTP }, state.connecting,
+            state.connectionError, onPick = viewModel::connectNetwork, onDismiss = {
+                if (!state.connecting) {
+                    showSftpServers = false
+                    viewModel.clearRemoteConnectionError()
+                }
+            })
     }
 
     if (documentPasteOptions && afClipboard != null) {
         val moving = afClipboard?.moveAfterVerifiedCopies == true
         TransferOptionsDialog(moving = moving, initialOptions = transferPreferences.optionsFor(moving),
             onDismiss = { documentPasteOptions = false }, onConfirm = { options ->
+                if (!viewModel.isRemoteBrowserPage(pageId, pagePath)) return@TransferOptionsDialog false
                 val saved = viewModel.saveTransferOptions(moving, options)
                 if (saved) { viewModel.pasteDocumentClipboardToRemote(options); documentPasteOptions = false }
                 saved
@@ -349,13 +398,13 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
     if (createRemoteItem) {
         CreateItemDialog(
             onDismiss = { createRemoteItem = false },
-            onCreateFolder = { name -> viewModel.remoteCreateDirectory(name); createRemoteItem = false },
-            onCreateFile = { name -> viewModel.remoteCreateFile(name); createRemoteItem = false },
+            onCreateFolder = { name -> onRemotePage { viewModel.remoteCreateDirectory(name) }; createRemoteItem = false },
+            onCreateFile = { name -> onRemotePage { viewModel.remoteCreateFile(name) }; createRemoteItem = false },
         )
     }
     renameRemote?.let { entry ->
         RemoteNameDialog("Pervadinti", "Pervadinti", entry.name, { renameRemote = null }) {
-            viewModel.remoteRename(entry, it)
+            onRemotePage { viewModel.remoteRename(entry, it) }
             renameRemote = null
         }
     }
@@ -373,8 +422,11 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
             },
             confirmLabel = "Ištrinti",
             onDismiss = { deleteRemote = null },
-            onConfirm = { viewModel.remoteDelete(entries); deleteRemote = null },
-            loadSummary = { viewModel.loadRemoteSelectionInfo(entries) },
+            onConfirm = { onRemotePage { viewModel.remoteDelete(entries) }; deleteRemote = null },
+            loadSummary = {
+                if (viewModel.isRemoteBrowserPage(pageId, pagePath)) viewModel.loadRemoteSelectionInfo(entries)
+                else Result.failure(IllegalStateException("Server connection is not active"))
+            },
             explanation = "Elementai bus ištrinti nuotoliniame serveryje be vietinės šiukšlinės.",
         )
     }
@@ -385,14 +437,14 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
             onMode = viewModel::setSyncMode,
             onPolicy = viewModel::setSyncConflictPolicy,
             onPreview = viewModel::previewSync,
-            onExecute = { viewModel.executeSync(); showSync = false },
-            onSchedule = viewModel::scheduleCurrentSync,
+            onExecute = { onRemotePage(viewModel::executeSync); showSync = false },
+            onSchedule = { hours, unmetered -> onRemotePage { viewModel.scheduleCurrentSync(hours, unmetered) } },
         )
     }
     if (showUploadPicker && state.connectedProfile != null) {
         LocalUploadDialog(
             initialDirectoryPath = activeLocalState.path,
-            remotePath = state.path,
+            remotePath = pagePath,
             initialEntries = activeLocalState.entries,
             initiallySelected = activeSelection,
             loadDirectory = viewModel::listLocalDirectoryForUpload,
@@ -401,7 +453,7 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
             loadCategory = viewModel::loadLocalPickerCategory,
             onDismiss = { showUploadPicker = false },
             onCopy = { paths ->
-                if (viewModel.remoteUpload(paths)) {
+                if (viewModel.isRemoteBrowserPage(pageId, pagePath) && viewModel.remoteUpload(paths, pagePath)) {
                     viewModel.clearSelection(activePanel)
                     showUploadPicker = false
                 }
@@ -426,6 +478,78 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
             },
         )
     }
+}
+
+@Composable
+private fun SftpBrowserTabs(tabs: List<SftpTabItem>, activeId: String?, connecting: Boolean,
+                            onActivate: (String) -> Unit, onNew: () -> Unit, onClose: () -> Unit,
+                            onConnect: () -> Unit) {
+    val list = rememberLazyListState()
+    var menu by remember(activeId) { mutableStateOf(false) }
+    LaunchedEffect(activeId) {
+        val index = tabs.indexOfFirst { it.id == activeId }
+        val layout = list.layoutInfo
+        if (index >= 0 && layout.visibleItemsInfo.none {
+                it.index == index && it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+            }) list.scrollToItem(index)
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).testTag("sftp_tabs"),
+        verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(state = list, modifier = Modifier.weight(1f).testTag("sftp_tab_list"), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(tabs, key = SftpTabItem::id) { tab ->
+                FilterChip(selected = tab.id == activeId, onClick = { onActivate(tab.id) },
+                    modifier = Modifier.widthIn(min = 88.dp, max = 156.dp).testTag("sftp_tab_${tab.id}"),
+                    label = {
+                        Column(Modifier.padding(vertical = 3.dp)) {
+                            Text(tab.server, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tab.path.substringAfterLast('/').ifBlank { "/" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    })
+            }
+        }
+        IconButton(onClick = onNew, enabled = !connecting, modifier = Modifier.testTag("sftp_new_tab")) {
+            Icon(Icons.Rounded.Add, contentDescription = uiText("Nauja kortelė"))
+        }
+        Box {
+            IconButton(onClick = { menu = true }, enabled = !connecting, modifier = Modifier.testTag("sftp_tab_actions")) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = uiText("Kortelės veiksmai"))
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { LText("Jungtis") }, leadingIcon = { Icon(Icons.Rounded.Link, null) },
+                    modifier = Modifier.testTag("sftp_tab_connect"), onClick = { menu = false; onConnect() })
+                DropdownMenuItem(text = { LText("Uždaryti kortelę") }, leadingIcon = { Icon(Icons.Rounded.Close, null) },
+                    modifier = Modifier.testTag("sftp_tab_close"), onClick = { menu = false; onClose() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SftpTabServerPicker(profiles: List<NetworkProfile>, connecting: Boolean, problem: RemoteErrorInfo?,
+                                onPick: (NetworkProfile) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${uiText("Jungtis")} · ${NetworkProtocol.SFTP.name}") },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp).testTag("sftp_tab_server_picker"),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (connecting) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (problem != null) item { Box(Modifier.testTag("sftp_tab_connection_error")) { NetworkError(problem) } }
+                if (profiles.isEmpty()) item { LText("Dar nėra jungčių") }
+                items(profiles, key = NetworkProfile::id) { profile ->
+                    OutlinedButton(onClick = { onPick(profile) }, enabled = !connecting,
+                        modifier = Modifier.fillMaxWidth().testTag("sftp_tab_server_${profile.id}")) {
+                        Text(profile.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, enabled = !connecting, modifier = Modifier.testTag("sftp_tab_picker_close")) {
+                LText("Uždaryti")
+            }
+        },
+    )
 }
 
 @Composable
@@ -626,7 +750,7 @@ internal fun RemoteBrowser(
         if (state.selectedPaths.isEmpty()) emptyList()
         else displayedEntries.filter { it.path in state.selectedPaths }
     }
-    Column(modifier = Modifier.fillMaxSize()) {
+    DirectoryBrowserLayout(Modifier.fillMaxSize(), bars = {
         StableDirectoryHeader(state.selectedPaths.isNotEmpty()) {
         if (state.selectedPaths.isNotEmpty()) {
             SelectionHeader(
@@ -685,6 +809,7 @@ internal fun RemoteBrowser(
                 onOpen(entry)
             }
         }
+    }) {
         if (state.loading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }

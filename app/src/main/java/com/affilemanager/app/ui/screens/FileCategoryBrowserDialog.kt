@@ -86,6 +86,7 @@ import com.affilemanager.app.model.SortMode
 import com.affilemanager.app.ui.FileCategoryUiState
 import com.affilemanager.app.ui.MainViewModel
 import com.affilemanager.app.ui.components.AfPullToRefresh
+import com.affilemanager.app.ui.components.DirectoryBrowserLayout
 import com.affilemanager.app.ui.components.DirectoryBrowserToolbar
 import com.affilemanager.app.ui.components.DirectoryDisplayMenuItems
 import com.affilemanager.app.ui.components.DirectoryDisplaySettingsDialog
@@ -211,7 +212,7 @@ private fun FileCategoryBrowserContent(state: FileCategoryUiState, viewModel: Ma
         else viewModel.backFileCategory()
     }
     com.affilemanager.app.ui.theme.AppearancePage(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        DirectoryBrowserLayout(Modifier.fillMaxSize(), bars = {
             com.affilemanager.app.ui.components.StableDirectoryHeader(state.selectedPaths.isNotEmpty()) {
                 if (state.selectedPaths.isNotEmpty()) {
                     SelectionActionBar(
@@ -391,6 +392,7 @@ private fun FileCategoryBrowserContent(state: FileCategoryUiState, viewModel: Ma
                     }
                   }
                 }
+        }) {
                 if (state.error != null && state.entries.isNotEmpty()) {
                     LText(
                         state.error,

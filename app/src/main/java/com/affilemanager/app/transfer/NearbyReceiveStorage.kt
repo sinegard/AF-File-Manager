@@ -66,25 +66,32 @@ internal class NearbyReceiveStorage(
         configuration.checkMemory()
         journal.recover()
         val allowed = configuration.approvedRootPaths.map { File(it).absoluteFile }
+        fun documentRoot(uri: Uri): Root.Document {
+            requireDocumentAccess(uri, write = true)
+            val location = AfLocationRef.document(uri.toString())
+            val storage = AfDocumentStorage(app)
+            val title = try { runBlocking {
+                val node = storage.stat(location)
+                require(node?.directory == true) { "Gavimo katalogas nepasiekiamas" }
+                storage.uriFor(location, write = true)
+                node.name
+            } } finally { runBlocking { storage.close() } }
+            return Root.Document(uri.toString(), title)
+        }
         fun root(value: String): Root {
             require(value.length in 1..4_096 && value.none(Char::isISOControl)) { "Netinkamas gavimo kelias" }
-            reader.documentUri(value)?.let { uri ->
-                requireDocumentAccess(uri, write = true)
-                val location = AfLocationRef.document(uri.toString())
-                val storage = AfDocumentStorage(app)
-                val title = try { runBlocking {
-                    val node = storage.stat(location)
-                    require(node?.directory == true) { "Gavimo katalogas nepasiekiamas" }
-                    storage.uriFor(location, write = true)
-                    node.name
-                } } finally { runBlocking { storage.close() } }
-                return Root.Document(uri.toString(), title)
-            }
+            reader.documentUri(value)?.let { return documentRoot(it) }
             val file = File(value).absoluteFile
             val approved = allowed.ifEmpty { listOf(File(path).absoluteFile) }
                 .firstOrNull { FileSystemRules.isContained(it, file) }
                 ?: throw IllegalArgumentException("Gavimo katalogas nepasiekiamas")
             val contained = FileSystemRules.containedNonSymbolicPath(approved, file)
+            // Some devices allow the raw stage but deny publishing its final media name.
+            // If the user granted this exact directory (or its ancestor) through Android,
+            // use that backend from the start, including for configured type folders.
+            val writeGrants = app.contentResolver.persistedUriPermissions.asSequence()
+                .filter { it.isReadPermission && it.isWritePermission }.map { it.uri }
+            NearbyPrimaryReceiveFolder.grantedDirectory(contained, writeGrants)?.let { return documentRoot(it) }
             require(contained.isDirectory && contained.canRead() && contained.canWrite()) { "Gavimo katalogas nepasiekiamas" }
             val identity = requireNotNull(Files.readAttributes(contained.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey())
             return Root.Local(contained, identity)

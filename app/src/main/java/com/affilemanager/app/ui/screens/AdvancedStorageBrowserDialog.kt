@@ -86,6 +86,7 @@ import com.affilemanager.app.ui.components.DirectoryDisplayMenuItems
 import com.affilemanager.app.ui.components.DirectoryEntryFilter
 import com.affilemanager.app.ui.components.DirectoryEntryFilterDialog
 import com.affilemanager.app.ui.components.DirectoryEntryFilterRules
+import com.affilemanager.app.ui.components.DirectoryBrowserLayout
 import com.affilemanager.app.ui.components.DirectoryBrowserToolbar
 import com.affilemanager.app.ui.components.DirectoryDisplaySettingsDialog
 import com.affilemanager.app.ui.components.DirectoryQuickSearchField
@@ -172,7 +173,7 @@ fun AdvancedStorageBrowserDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         com.affilemanager.app.ui.theme.AppearancePage(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            DirectoryBrowserLayout(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), bars = {
                 com.affilemanager.app.ui.components.StableDirectoryHeader(state.selectedPaths.isNotEmpty()) {
                     if (state.selectedPaths.isNotEmpty()) selectionHeader() else {
                 DirectoryBrowserToolbar(
@@ -273,6 +274,7 @@ fun AdvancedStorageBrowserDialog(
                     )
                 }
 
+            }) {
                 AfPullToRefresh(
                     isRefreshing = state.loading,
                     onRefresh = viewModel::refreshAdvancedBrowser,

@@ -194,6 +194,7 @@ import com.affilemanager.app.ui.PanelUiState
 import com.affilemanager.app.ui.ProgressiveScrollRules
 import com.affilemanager.app.ui.components.AfModalDialog
 import com.affilemanager.app.ui.components.AfPullToRefresh
+import com.affilemanager.app.ui.components.DirectoryBrowserLayout
 import com.affilemanager.app.ui.components.DirectoryBrowserToolbar
 import com.affilemanager.app.ui.components.DirectoryDisplayMenuItems
 import com.affilemanager.app.ui.components.DirectoryDisplaySettingsDialog
@@ -263,7 +264,7 @@ internal fun HomeToolsBrowser(
     }
     val title = uiText(if (page == HomeToolPage.FAVORITES) "Mėgstami" else "Žymos")
 
-    Column(modifier = Modifier.fillMaxSize().testTag("home_tools_page_${page.name.lowercase()}")) {
+    DirectoryBrowserLayout(Modifier.fillMaxSize().testTag("home_tools_page_${page.name.lowercase()}"), bars = {
         DirectoryBrowserToolbar(
             title = title,
             path = uiText(if (count == 1) "1 elementas" else "$count elementų"),
@@ -292,10 +293,11 @@ internal fun HomeToolsBrowser(
                 modifier = Modifier.testTag("home_tools_search_${page.name.lowercase()}"),
             )
         }
+    }) {
         AfPullToRefresh(
             isRefreshing = false,
             onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             testTag = "pull_to_refresh_home_tools",
         ) {
             Box(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -613,6 +615,7 @@ internal fun FilesHome(
     var removeCloudLocation by remember { mutableStateOf<SafLocation?>(null) }
     var removeCloudProfile by remember { mutableStateOf<NetworkProfile?>(null) }
     val visibility = com.affilemanager.app.ui.components.LocalFeatureVisibility.current
+    val showLocationsHeader = com.affilemanager.app.ui.theme.LocalAppearanceSettings.current.showFileLocationsHeader
     var showBookmarks by remember { mutableStateOf(false) }
     val bookmarks = remember(customization.shortcuts) { customization.shortcuts.filter { !it.builtIn } }
     Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -630,7 +633,7 @@ internal fun FilesHome(
                     modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-            HomeLocationsHeader(onOpenSystemFiles, onCustomizeHome)
+            if (showLocationsHeader) HomeLocationsHeader(onOpenSystemFiles, onCustomizeHome)
             customization.sectionOrder.filterNot(customization.hiddenSections::contains).forEach { section ->
                 when (section) {
                     HomeSection.RECENT_FILES -> if (visibility.isVisible(OptionalFeature.RECENT)) RecentFilesHomeSection(
@@ -679,6 +682,11 @@ internal fun FilesHome(
                         onToggleLayout = { onToggleLayout(HomeDisplayArea.QUICK_LOCATIONS) },
                         onConfigureLayout = { onConfigureLayout(HomeDisplayArea.QUICK_LOCATIONS) },
                     )
+                }
+            }
+            if (!showLocationsHeader) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    HomeLocationActions(onOpenSystemFiles, onCustomizeHome)
                 }
             }
             Spacer(Modifier.height(76.dp))
@@ -1129,14 +1137,7 @@ private fun HomeLocationsHeader(onOpenSystemFiles: () -> Unit, onCustomizeHome: 
                 }
                 val separateActions = inlineTitle.hasVisualOverflow || splitsWord
                 val actions: @Composable () -> Unit = {
-                    Row(Modifier.testTag("home_header_actions")) {
-                        IconButton(onClick = onOpenSystemFiles, modifier = Modifier.size(48.dp).testTag("open_system_files")) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = uiText("Atidaryti Android sistemos failus"))
-                        }
-                        IconButton(onClick = onCustomizeHome, modifier = Modifier.size(48.dp).testTag("home_customize_direct")) {
-                            Icon(Icons.Rounded.Edit, contentDescription = uiText("Tvarkyti pradžios ekraną"))
-                        }
-                    }
+                    HomeLocationActions(onOpenSystemFiles, onCustomizeHome)
                 }
                 if (separateActions) {
                     Column(Modifier.fillMaxWidth()) {
@@ -1152,6 +1153,18 @@ private fun HomeLocationsHeader(onOpenSystemFiles: () -> Unit, onCustomizeHome: 
             }
             LText("Pasirinkite saugyklą, kategoriją arba dažną vietą.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun HomeLocationActions(onOpenSystemFiles: () -> Unit, onCustomizeHome: () -> Unit) {
+    Row(Modifier.testTag("home_header_actions")) {
+        IconButton(onClick = onOpenSystemFiles, modifier = Modifier.size(48.dp).testTag("open_system_files")) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = uiText("Atidaryti Android sistemos failus"))
+        }
+        IconButton(onClick = onCustomizeHome, modifier = Modifier.size(48.dp).testTag("home_customize_direct")) {
+            Icon(Icons.Rounded.Edit, contentDescription = uiText("Tvarkyti pradžios ekraną"))
         }
     }
 }

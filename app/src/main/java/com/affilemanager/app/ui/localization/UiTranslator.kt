@@ -1104,6 +1104,8 @@ object UiTranslator {
         "Kopijuoti į aktyvų langą" to "Copy to active pane",
         "Kopijuoti pasirinktą vietinį elementą čia" to "Copy the selected local item here",
         "Failų vietos" to "File locations",
+        "Rodyti „Failų vietos“ antraštę" to "Show File locations header",
+        "Naršymo ir kelio juostos apačioje" to "Navigation and path bars at the bottom",
         "Tvarkyti pradžios ekraną" to "Customize home",
         "Sekcijų tvarka" to "Section order",
         "Greitųjų vietų nerodoma" to "No quick locations are shown",

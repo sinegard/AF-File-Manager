@@ -213,6 +213,7 @@ import com.affilemanager.app.ui.FileEditUiState
 import com.affilemanager.app.ui.SignatureLibraryUiState
 import com.affilemanager.app.ui.editor.EditSaveAsDialog
 import com.affilemanager.app.ui.editor.FullTextEditor
+import com.affilemanager.app.ui.components.DirectoryBrowserLayout
 import com.affilemanager.app.ui.components.DirectoryBrowserToolbar
 import com.affilemanager.app.ui.components.DirectoryDisplayMenuItems
 import com.affilemanager.app.ui.components.DirectoryEntryFilter
@@ -2717,7 +2718,7 @@ private fun ArchivePreview(
         renameTarget = entry
         renameText = entry.name
     }
-    Column(modifier = Modifier.fillMaxSize()) {
+    DirectoryBrowserLayout(Modifier.fillMaxSize(), bars = {
         if (selectedPaths.isNotEmpty()) {
             SelectionActionBar(
                 count = selectedPaths.size,
@@ -2846,6 +2847,7 @@ private fun ArchivePreview(
                 modifier = Modifier.testTag("directory_search_field_archive"),
             )
         }
+    }) {
         AfPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = requestRefresh,

@@ -1,5 +1,8 @@
 package com.affilemanager.app.ui.theme
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.affilemanager.app.AFFileManagerApplication
@@ -9,6 +12,33 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppearanceRepositoryTest {
+    @Test fun browserOptionsKeepLegacyDefaultsAndPersistIndependently() {
+        val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
+        val prefix = "issue296-${System.nanoTime()}-"
+        val fixture = object : ContextWrapper(app) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                super.getSharedPreferences(prefix + name, mode)
+        }
+        val legacy = fixture.getSharedPreferences("appearance_v1", Context.MODE_PRIVATE)
+        check(legacy.edit().putString("theme_mode", "DARK").putBoolean("automatic_dual_pane", false).commit())
+        try {
+            val repository = AppearanceRepository(fixture)
+            assertEquals(AppearanceSettings(themeMode = AppThemeMode.DARK, automaticDualPane = false), repository.settings.value)
+            repository.setBrowserBarsAtBottom(true)
+            assertEquals(true, AppearanceRepository(fixture).settings.value.browserBarsAtBottom)
+            assertEquals(true, AppearanceRepository(fixture).settings.value.showFileLocationsHeader)
+            repository.setShowFileLocationsHeader(false)
+            assertEquals(false, AppearanceRepository(fixture).settings.value.showFileLocationsHeader)
+            repository.setBrowserBarsAtBottom(false)
+            assertEquals(
+                AppearanceSettings(themeMode = AppThemeMode.DARK, automaticDualPane = false, showFileLocationsHeader = false),
+                AppearanceRepository(fixture).settings.value,
+            )
+        } finally {
+            check(app.deleteSharedPreferences(prefix + "appearance_v1"))
+        }
+    }
+
     @Test fun automaticDualPaneIsOptionalAndPersistsAcrossInstances() {
         val application = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val repository = AppearanceRepository(application)

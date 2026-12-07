@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import com.affilemanager.app.ui.localization.uiText
 import com.affilemanager.app.transfer.LanTransferState
 import com.affilemanager.app.transfer.LanTransferStatus
+import com.affilemanager.app.transfer.NearbyPrimaryReceiveFolder
 import com.affilemanager.app.ui.theme.AfAlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -63,6 +64,10 @@ internal fun NearbyReceiveLocation(viewModel: MainViewModel, state: LanTransferS
                 }
                 DropdownMenuItem(text = { LText("Keisti išsaugojimo vietą") }, onClick = { menu = false; choosing = true },
                     modifier = Modifier.testTag("nearby_choose_receive_path"))
+                DropdownMenuItem(text = { LText("Atidaryti Android sistemos failus") }, onClick = {
+                    menu = false
+                    treePicker.launch(NearbyPrimaryReceiveFolder.pickerStart(preferences.nearbyReceivePath))
+                }, modifier = Modifier.testTag("nearby_receive_android_folder"))
             }
         }
         IconButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("nearby_receive_type_toggle")) {
@@ -81,7 +86,10 @@ internal fun NearbyReceiveLocation(viewModel: MainViewModel, state: LanTransferS
         parentDirectory = viewModel::nearbyReceivePickerParent,
         title = "Pasirinkti gavimo aplanką", confirmLabel = "Pasirinkti",
         onDismiss = { choosing = false }, onSelect = { choosing = false; viewModel.changeNearbyReceiveDirectory(it) },
-        onAndroidPicker = { choosing = false; treePicker.launch(null) },
+        onAndroidPicker = {
+            choosing = false
+            treePicker.launch(NearbyPrimaryReceiveFolder.pickerStart(preferences.nearbyReceivePath))
+        },
     )
 }
 
@@ -182,6 +190,9 @@ internal fun NearbyReceiveSettings(viewModel: MainViewModel, enabled: Boolean, e
             confirmLabel = "Pasirinkti",
             onUseDefault = { viewModel.updateShareScreenPreferences { it.copy(nearbyTypePaths = it.nearbyTypePaths - kind) }; choosing = null },
             onSelect = { path -> viewModel.changeNearbyReceiveTypeDirectory(kind, path); choosing = null },
-            onAndroidPicker = { androidType = kind; choosing = null; typeTreePicker.launch(null) })
+            onAndroidPicker = {
+                androidType = kind; choosing = null
+                typeTreePicker.launch(NearbyPrimaryReceiveFolder.pickerStart(preferences.nearbyTypePaths[kind] ?: preferences.nearbyReceivePath))
+            })
     }
 }

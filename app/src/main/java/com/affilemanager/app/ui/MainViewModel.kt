@@ -391,6 +391,10 @@ data class NetworkUiState(
     val openingPath: String? = null,
     val loading: Boolean = false,
     val error: RemoteErrorInfo? = null,
+    val browserTabId: String? = null,
+    val sftpTabs: List<SftpTabItem> = emptyList(),
+    val connecting: Boolean = false,
+    val connectionError: RemoteErrorInfo? = null,
 )
 
 data class RemoteClipboardState(
@@ -872,7 +876,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 16)
     val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
 
-    private var remoteClient: RemoteClient? = null
+    private val remoteTabs = RemoteBrowserTabs()
+    private val retiringRemoteConnections = mutableSetOf<RemoteBrowserConnection>()
+    private val remoteMutations = mutableSetOf<RemoteBrowserConnection>()
+    @Volatile private var activeRemoteConnection: RemoteBrowserConnection? = null
+    private val remoteClient: RemoteClient? get() = activeRemoteConnection?.client
+    private var remoteConnectJob: Job? = null
+    private var syncPreviewJob: Job? = null
+    private var syncPreviewRequestId = 0L
     private var searchJob: Job? = null
     private var analysisJob: Job? = null
     private var analysisRequestId = 0L
@@ -1481,6 +1492,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { message(it.message ?: "Išvaizdos nustatymo išsaugoti nepavyko", true) }
     }
 
+    fun setShowFileLocationsHeader(visible: Boolean) {
+        runCatching { graph.appearance.setShowFileLocationsHeader(visible) }
+            .onFailure { message(it.message ?: "Išvaizdos nustatymo išsaugoti nepavyko", true) }
+    }
+
+    fun setBrowserBarsAtBottom(atBottom: Boolean) {
+        runCatching { graph.appearance.setBrowserBarsAtBottom(atBottom) }
+            .onFailure { message(it.message ?: "Išvaizdos nustatymo išsaugoti nepavyko", true) }
+    }
+
     fun setColorPalette(palette: AppColorPalette) {
         runCatching { graph.appearance.setColorPalette(palette) }
             .onFailure { message(it.message ?: "Išvaizdos nustatymo išsaugoti nepavyko", true) }
@@ -1627,10 +1648,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     sortDirection = sortDirection,
                 )
             }
-            _networkState.update {
-                it.withDirectoryDisplaySettings(normalized.copy(showThumbnails = false))
+            remoteTabs.all().forEach { tab ->
+                tab.state = tab.state.withDirectoryDisplaySettings(normalized.copy(showThumbnails = false))
                     .copy(sortMode = sortMode, sortDirection = sortDirection)
             }
+            publishRemoteBrowser()
             _leftTabs.update { workspace -> workspace.withGlobalDisplayDefaults(normalized, sortMode, sortDirection) }
             _rightTabs.update { workspace -> workspace.withGlobalDisplayDefaults(normalized, sortMode, sortDirection) }
             persistWorkspace()
@@ -3674,7 +3696,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 refreshPanel(PanelId.RIGHT)
                                 refreshAdvancedBrowser((session.origin as EditOrigin.Local).path)
                             }
-                            is EditOrigin.Remote -> refreshRemote()
+                            is EditOrigin.Remote -> refreshRemoteAfterEdit(session.origin.profileId, session.origin.path)
                             is EditOrigin.Privileged -> refreshAdvancedBrowser()
                             is EditOrigin.Content -> Unit
                         }
@@ -3856,14 +3878,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     is EditDestination.Remote -> {
-                        val profile = _networkState.value.connectedProfile
-                        val client = remoteClient
-                        require(profile?.id == destination.profileId && client != null) {
+                        val connection = activeRemoteConnection
+                        require(connection?.profile?.id == destination.profileId) {
                             "Vėl prisijunkite prie ${destination.connectionName}"
                         }
                         graph.remoteEdits.saveAs(
                             session = session,
-                            client = client,
+                            client = requireNotNull(connection).client,
                             profileId = destination.profileId,
                             connectionName = destination.connectionName,
                             directoryPath = RemotePath.normalize("${destination.path}/.."),
@@ -3921,7 +3942,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 refreshPanel(PanelId.LEFT)
                                 refreshPanel(PanelId.RIGHT)
                             }
-                            is EditDestination.Remote -> refreshRemote()
+                            is EditDestination.Remote -> refreshRemoteAfterEdit(result.destination.profileId, result.destination.path)
                             is EditDestination.Content -> Unit
                         }
                         if (shouldClose) {
@@ -4999,6 +5020,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val remoteProfileId = when (target) {
+            is PreviewTarget.RemoteFile -> target.profileId
+            is PreviewTarget.RemoteArchive -> target.profileId
+            else -> null
+        }
+        val remoteConnection = activeRemoteConnection?.takeIf { it.profile.id == remoteProfileId }
+        if (remoteProfileId != null && remoteConnection == null) {
+            message("Serverio ryšys neaktyvus", true)
+            return
+        }
         val title = when (target) {
             is PreviewTarget.LocalFile -> "Keliama į šiukšlinę"
             is PreviewTarget.Archive -> "Keliama į šiukšlinę"
@@ -5022,8 +5053,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     graph.contentFiles.delete(target.entry.uri).getOrThrow()
                     progress(itemDelta = 1, byteDelta = target.entry.sizeBytes ?: 0L, currentName = target.entry.name)
                 }
-                is PreviewTarget.RemoteFile -> deleteRemotePreviewTarget(target.profileId, target.connectionName, target.remote, this)
-                is PreviewTarget.RemoteArchive -> deleteRemotePreviewTarget(target.profileId, target.connectionName, target.remote, this)
+                is PreviewTarget.RemoteFile -> deleteRemotePreviewTarget(requireNotNull(remoteConnection), target.remote, this)
+                is PreviewTarget.RemoteArchive -> deleteRemotePreviewTarget(requireNotNull(remoteConnection), target.remote, this)
                 is PreviewTarget.PrivilegedFile -> if (target.localOrigin) {
                     graph.trash.moveToTrash(listOf(target.entry.absolutePath), this)
                 } else graph.privilegedFiles.deletePermanently(listOf(target.entry.absolutePath), this)
@@ -5031,9 +5062,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (_preview.value == target) closePreviewImmediately()
             when (target) {
-                is PreviewTarget.RemoteFile,
-                is PreviewTarget.RemoteArchive,
-                -> refreshRemote()
+                is PreviewTarget.RemoteFile, is PreviewTarget.RemoteArchive -> Unit
                 is PreviewTarget.PrivilegedFile -> if (!target.localOrigin) refreshAdvancedBrowser() else {
                     refreshPanel(PanelId.LEFT)
                     refreshPanel(PanelId.RIGHT)
@@ -5053,22 +5082,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun deleteRemotePreviewTarget(
-        profileId: String,
-        connectionName: String,
+        connection: RemoteBrowserConnection,
         entry: RemoteEntry,
         operation: OperationContext,
     ) {
-        val profile = _networkState.value.connectedProfile
-        require(profile?.id == profileId) { "Prieš trindami vėl prisijunkite prie $connectionName" }
-        val client = remoteClient ?: throw IllegalStateException("Serverio ryšys neaktyvus")
         operation.setTotals(1, entry.sizeBytes.takeIf { !entry.directory })
         operation.checkpoint()
-        client.delete(entry.path, recursive = entry.directory)
+        connection.client.delete(entry.path, recursive = entry.directory)
         operation.progress(
             itemDelta = 1,
             byteDelta = entry.sizeBytes.takeIf { !entry.directory } ?: 0L,
             currentName = entry.name,
         )
+        withContext(Dispatchers.Main.immediate) {
+            remoteFolderChanged(connection, RemotePath.normalize("${entry.path}/.."))
+        }
     }
 
     fun cancelAnalysis() {
@@ -6374,6 +6402,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             openBackend = {
                 val latest = graph.networkProfiles.list().firstOrNull { it.id == profileId }
                     ?: throw IllegalArgumentException("Išsaugotas SFTP/SSH profilis nebeegzistuoja")
+                require(connected.sameBrowserConnection(NetworkProfileRules.normalize(latest))) {
+                    "Vėl prisijunkite prie ${connected.name}"
+                }
                 val backend = graph.networkProfiles.secret(profileId).getOrThrow().use { secret ->
                     SshTerminalBackend.open(
                         profile = latest,
@@ -6534,74 +6565,161 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeNetworkProfile(id: String) {
         viewModelScope.launch {
             graph.networkProfiles.remove(id).fold(
-                onSuccess = { refreshProfiles() },
+                onSuccess = {
+                    closeRemoteTabs(remoteTabs.all().filter { it.connection.profile.id == id })
+                    refreshProfiles()
+                },
                 onFailure = { message(it.message ?: "Profilio pašalinti nepavyko", true) },
             )
         }
     }
 
     fun connectNetwork(profile: NetworkProfile) {
-        viewModelScope.launch {
-            val normalizedProfile = NetworkProfileRules.normalize(profile)
-            val profileProblem = runCatching { NetworkProfileRules.validate(normalizedProfile) }
-                .exceptionOrNull()
-                ?.message
-            if (profileProblem != null) {
-                _networkState.update {
-                    it.copy(loading = false, error = RemoteErrorPresenter.invalidProfile(profileProblem))
-                }
-                return@launch
+        if (remoteConnectJob?.isActive == true || _networkState.value.connecting) return
+        val normalized = NetworkProfileRules.normalize(profile)
+        val append = normalized.protocol == NetworkProtocol.SFTP &&
+            remoteTabs.active?.connection?.profile?.protocol == NetworkProtocol.SFTP
+        clearRemoteConnectionError()
+        val problem = runCatching { NetworkProfileRules.validate(normalized) }.exceptionOrNull()
+        if (problem != null) {
+            setRemoteConnectionError(RemoteErrorPresenter.invalidProfile(problem.message.orEmpty()))
+            return
+        }
+        if (append && remoteTabs.size >= RemoteBrowserTabs.MAX_TABS) {
+            setRemoteConnectionError(RemoteErrorPresenter.invalidProfile("Kortelių riba pasiekta"))
+            return
+        }
+        val existing = if (append) remoteTabs.connection(normalized.id) else null
+        if (existing != null) {
+            if (!existing.profile.sameBrowserConnection(normalized)) {
+                setRemoteConnectionError(RemoteErrorPresenter.invalidProfile("Vėl prisijunkite prie ${normalized.name}"))
+                return
             }
-            disconnectRemote()
-            _networkState.update { it.copy(loading = true, error = null) }
-            val result = runCatching {
-                val initial = openRemoteConnection(normalizedProfile)
-                ReconnectingRemoteClient(
+            addRemoteBrowserTab(existing, normalized.basePath)
+            return
+        }
+        if (remoteTabs.connections().size + retiringRemoteConnections.size >= RemoteBrowserTabs.MAX_CONNECTIONS) {
+            setRemoteConnectionError(RemoteErrorPresenter.invalidProfile("Kortelių riba pasiekta"))
+            return
+        }
+        _networkState.update { it.copy(connecting = true) }
+        remoteConnectJob = viewModelScope.launch {
+            var pending: RemoteClient? = null
+            try {
+                // A bounded network handshake must leave its client owned even if this ViewModel
+                // is cleared while the IO result is returning to the main thread.
+                withContext(NonCancellable) { pending = openRemoteConnection(normalized) }
+                ensureActive()
+                val initial = requireNotNull(pending)
+                val pinned = initial.verifiedHostFingerprint?.let { fingerprint ->
+                    if (normalized.expectedHostKeySha256 == null) {
+                        graph.networkProfiles.updateSftpFingerprint(normalized.id, fingerprint).getOrThrow()
+                        refreshProfiles()
+                    }
+                    normalized.copy(expectedHostKeySha256 = fingerprint, allowFirstUseTrust = false)
+                } ?: normalized
+                val client = ReconnectingRemoteClient(
                     initial = initial,
                     reconnect = {
-                        val latest = graph.networkProfiles.list().firstOrNull { it.id == normalizedProfile.id }
+                        val latest = graph.networkProfiles.list().firstOrNull { it.id == pinned.id }
                             ?: throw IllegalArgumentException("Profilis neberastas")
+                        if (pinned.protocol == NetworkProtocol.SFTP) require(pinned.sameBrowserConnection(NetworkProfileRules.normalize(latest))) {
+                            "Vėl prisijunkite prie ${pinned.name}"
+                        }
                         openRemoteConnection(latest)
                     },
                     onReconnected = { message("Nuotolinis ryšys automatiškai atkurtas") },
                 )
-            }
-            result.onSuccess { client ->
-                remoteClient = client
-                if (client.verifiedHostFingerprint != null && normalizedProfile.expectedHostKeySha256 == null) {
-                    graph.networkProfiles.updateSftpFingerprint(normalizedProfile.id, requireNotNull(client.verifiedHostFingerprint)).getOrThrow()
-                    refreshProfiles()
-                }
-                val path = RemotePath.normalize(normalizedProfile.basePath)
-                val identity = remoteDirectoryIdentity(normalizedProfile.id, path)
-                val displaySettings = savedDirectoryDisplaySettings(identity)
-                val sortSettings = savedDirectorySortSettings(identity)
-                _networkState.update {
-                    it.copy(
-                        connectedProfile = normalizedProfile,
-                        path = path,
-                        entries = emptyList(),
-                        selectedPaths = emptySet(),
-                        backHistory = emptyList(),
-                        forwardHistory = emptyList(),
-                        loading = false,
-                        error = null,
-                        sortMode = sortSettings.mode,
-                        sortDirection = sortSettings.direction,
-                    ).withDirectoryDisplaySettings(displaySettings)
-                }
-                _syncState.update { it.copy(remoteRoot = path, localRoot = activePanelState().path, preview = null, error = null) }
-                refreshRemote(path)
-            }.onFailure { error ->
-                _networkState.update {
-                    it.copy(
-                        loading = false,
-                        error = RemoteErrorPresenter.present(normalizedProfile.protocol, RemoteOperation.CONNECT, error),
-                    )
-                }
+                if (!append) closeRemoteTabs(remoteTabs.all())
+                addRemoteBrowserTab(RemoteBrowserConnection(pinned, client), normalized.basePath)
+                pending = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                setRemoteConnectionError(RemoteErrorPresenter.present(normalized.protocol, RemoteOperation.CONNECT, error))
+            } finally {
+                withContext(NonCancellable) { pending?.let { runCatching { it.close() } } }
+                _networkState.update { it.copy(connecting = false) }
+                remoteConnectJob = null
             }
         }
     }
+
+    fun clearRemoteConnectionError() = _networkState.update { it.copy(connectionError = null) }
+
+    private fun setRemoteConnectionError(error: RemoteErrorInfo) = _networkState.update { it.copy(connectionError = error) }
+
+    fun newSftpTab() {
+        val current = remoteTabs.active ?: return
+        if (current.connection.profile.protocol != NetworkProtocol.SFTP || _networkState.value.connecting) return
+        if (remoteTabs.size >= RemoteBrowserTabs.MAX_TABS) {
+            message("Kortelių riba pasiekta", true)
+            return
+        }
+        addRemoteBrowserTab(current.connection, current.state.path)
+    }
+
+    fun activateSftpTab(id: String) {
+        if (remoteTabs.active?.id == id || remoteTabs.all().none { it.id == id && it.connection.profile.protocol == NetworkProtocol.SFTP }) return
+        cancelRemoteFileOpen()
+        if (remoteTabs.activate(id)) onRemoteBrowserChanged()
+    }
+
+    fun closeSftpTab() {
+        val active = remoteTabs.active ?: return
+        if (active.connection.profile.protocol == NetworkProtocol.SFTP) closeRemoteTabs(listOf(active))
+    }
+
+    private fun addRemoteBrowserTab(connection: RemoteBrowserConnection, path: String) {
+        cancelRemoteFileOpen()
+        val normalizedPath = RemotePath.normalize(path)
+        val identity = remoteDirectoryIdentity(connection.profile.id, normalizedPath)
+        val state = NetworkUiState(connectedProfile = connection.profile, path = normalizedPath, loading = true)
+            .withDirectoryDisplaySettings(savedDirectoryDisplaySettings(identity))
+            .withDirectorySortSettings(savedDirectorySortSettings(identity))
+        remoteTabs.add(connection, state)
+        onRemoteBrowserChanged()
+    }
+
+    private fun onRemoteBrowserChanged() {
+        resetRemoteSync()
+        publishRemoteBrowser()
+        remoteTabs.active?.takeIf { it.needsListing && it.listJob?.isActive != true }?.let(::listRemoteTab)
+    }
+
+    private fun publishRemoteBrowser() {
+        val tab = remoteTabs.active
+        activeRemoteConnection = tab?.connection
+        _networkState.update { previous ->
+            (tab?.state ?: NetworkUiState()).copy(
+                profiles = previous.profiles,
+                browserTabId = tab?.id,
+                sftpTabs = remoteTabs.sftpItems(),
+                connecting = previous.connecting,
+                connectionError = previous.connectionError,
+            )
+        }
+    }
+
+    private fun updateRemoteTab(tab: RemoteBrowserTabs.Tab, transform: (NetworkUiState) -> NetworkUiState) {
+        if (!remoteTabs.contains(tab)) return
+        tab.state = transform(tab.state)
+        if (remoteTabs.active === tab) publishRemoteBrowser() else tab.trimIfInactive()
+    }
+
+    private fun updateActiveRemoteTab(transform: (NetworkUiState) -> NetworkUiState) {
+        remoteTabs.active?.let { updateRemoteTab(it, transform) }
+    }
+
+    private fun updateRemoteFolderPreferences(profileId: String, path: String, transform: (NetworkUiState) -> NetworkUiState) {
+        remoteTabs.all().filter { it.connection.profile.id == profileId && it.state.path == path }.forEach { tab ->
+            tab.state = transform(tab.state)
+        }
+        publishRemoteBrowser()
+    }
+
+    fun isRemoteBrowserPage(tabId: String?, path: String): Boolean =
+        tabId != null && _networkState.value.let { it.browserTabId == tabId && it.path == path }
 
     fun navigateRemote(path: String): Boolean {
         val target = RemotePath.normalize(path)
@@ -6612,7 +6730,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val displaySettings = savedDirectoryDisplaySettings(identity)
         val sortSettings = savedDirectorySortSettings(identity)
         cancelRemoteFileOpen()
-        _networkState.update {
+        updateActiveRemoteTab {
             it.copy(
                 path = target,
                 entries = emptyList(),
@@ -6624,6 +6742,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ).withDirectoryDisplaySettings(displaySettings)
                 .withDirectorySortSettings(sortSettings)
         }
+        resetRemoteSync()
         refreshRemote(target)
         return true
     }
@@ -6636,7 +6755,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val displaySettings = savedDirectoryDisplaySettings(identity)
         val sortSettings = savedDirectorySortSettings(identity)
         cancelRemoteFileOpen()
-        _networkState.update {
+        updateActiveRemoteTab {
             it.copy(
                 path = target,
                 entries = emptyList(),
@@ -6648,6 +6767,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ).withDirectoryDisplaySettings(displaySettings)
                 .withDirectorySortSettings(sortSettings)
         }
+        resetRemoteSync()
         refreshRemote(target)
         return true
     }
@@ -6660,7 +6780,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val displaySettings = savedDirectoryDisplaySettings(identity)
         val sortSettings = savedDirectorySortSettings(identity)
         cancelRemoteFileOpen()
-        _networkState.update {
+        updateActiveRemoteTab {
             it.copy(
                 path = target,
                 entries = emptyList(),
@@ -6672,6 +6792,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ).withDirectoryDisplaySettings(displaySettings)
                 .withDirectorySortSettings(sortSettings)
         }
+        resetRemoteSync()
         refreshRemote(target)
         return true
     }
@@ -6687,9 +6808,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             navigateRemote(entry.path)
             return
         }
-        val state = _networkState.value
-        val profile = state.connectedProfile ?: return
-        val client = remoteClient ?: return
+        val tab = remoteTabs.active ?: return
+        val path = tab.state.path
+        val profile = tab.connection.profile
+        val client = tab.connection.client
         if (entry.sizeBytes !in 0..RemotePreviewCache.MAX_FILE_BYTES) {
             message("Nuotolinis failas per didelis greitajai peržiūrai. Naudokite „Kopijuoti į telefoną“.", true)
             return
@@ -6699,7 +6821,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val requestId = ++remoteFileOpenRequestId
         remoteFileOpenJob = viewModelScope.launch {
             var destination: File? = null
-            _networkState.update { it.copy(openingPath = entry.path) }
+            updateRemoteTab(tab) { it.copy(openingPath = entry.path) }
             try {
                 destination = withContext(Dispatchers.IO) {
                     remotePreviewCache.createDestination(profile.id, entry)
@@ -6713,7 +6835,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) {
                     remotePreviewCache.validateCompleted(requireNotNull(destination))
                 }
-                if (remoteClient !== client || _networkState.value.connectedProfile?.id != profile.id) {
+                if (remoteTabs.active !== tab || tab.state.path != path || remoteFileOpenRequestId != requestId) {
                     withContext(Dispatchers.IO) { remotePreviewCache.discard(destination) }
                     return@launch
                 }
@@ -6759,10 +6881,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw cancelled
             } catch (_: Throwable) {
                 withContext(Dispatchers.IO) { remotePreviewCache.discard(destination) }
-                message("Nuotolinio failo atidaryti nepavyko", true)
+                if (remoteTabs.active === tab && remoteFileOpenRequestId == requestId) message("Nuotolinio failo atidaryti nepavyko", true)
             } finally {
                 if (remoteFileOpenRequestId == requestId) {
-                    _networkState.update { it.copy(openingPath = null) }
+                    updateRemoteTab(tab) { it.copy(openingPath = null) }
                     remoteFileOpenJob = null
                 }
             }
@@ -6770,7 +6892,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleRemoteHidden() {
-        _networkState.update { state ->
+        updateActiveRemoteTab { state ->
             val updated = state.copy(includeHidden = !state.includeHidden)
             val available = visibleRemoteEntries(updated).map(RemoteEntry::path)
             updated.copy(selectedPaths = RemoteSelectionRules.retainAvailable(updated.selectedPaths, available))
@@ -6793,7 +6915,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val remoteSettings = settings.copy(showThumbnails = false)
         val identity = remoteDirectoryIdentity(profileId, current.path)
         runCatching { graph.navigation.setDirectoryDisplaySettings(identity, remoteSettings) }
-            .onSuccess { _networkState.update { it.withDirectoryDisplaySettings(remoteSettings) } }
+            .onSuccess { updateRemoteFolderPreferences(profileId, current.path) { it.withDirectoryDisplaySettings(remoteSettings) } }
             .onFailure { message(it.message ?: "Katalogo vaizdo nustatymo išsaugoti nepavyko", true) }
     }
 
@@ -6810,7 +6932,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         val identity = remoteDirectoryIdentity(profileId, snapshot.path)
         runCatching { graph.navigation.setDirectorySortSettings(identity, next) }
-            .onSuccess { _networkState.update { it.withDirectorySortSettings(next) } }
+            .onSuccess { updateRemoteFolderPreferences(profileId, snapshot.path) { it.withDirectorySortSettings(next) } }
             .onFailure { message(it.message ?: "Katalogo rūšiavimo nustatymo išsaugoti nepavyko", true) }
     }
 
@@ -6835,57 +6957,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val next = DirectorySortSettings(mode, direction)
         val identity = remoteDirectoryIdentity(profileId, snapshot.path)
         runCatching { graph.navigation.setDirectorySortSettings(identity, next) }
-            .onSuccess { _networkState.update { it.withDirectorySortSettings(next) } }
+            .onSuccess { updateRemoteFolderPreferences(profileId, snapshot.path) { it.withDirectorySortSettings(next) } }
             .onFailure { message(it.message ?: "Katalogo rūšiavimo nustatymo išsaugoti nepavyko", true) }
     }
 
     fun refreshRemote(path: String = _networkState.value.path) {
-        val client = remoteClient ?: return
-        val protocol = _networkState.value.connectedProfile?.protocol ?: return
-        val profileId = _networkState.value.connectedProfile?.id ?: return
-        val normalizedPath = RemotePath.normalize(path)
-        val identity = remoteDirectoryIdentity(profileId, normalizedPath)
-        val displaySettings = savedDirectoryDisplaySettings(identity)
-        val sortSettings = savedDirectorySortSettings(identity)
-        viewModelScope.launch {
-            _networkState.update { state ->
-                val updated = state.copy(
-                    path = normalizedPath,
-                    selectedPaths = if (state.path == normalizedPath) state.selectedPaths else emptySet(),
-                    loading = true,
-                    error = null,
-                )
-                if (state.path == normalizedPath) {
-                    updated
-                } else {
-                    updated.withDirectoryDisplaySettings(displaySettings).withDirectorySortSettings(sortSettings)
+        val tab = remoteTabs.active ?: return
+        if (tab.state.path == RemotePath.normalize(path)) listRemoteTab(tab)
+    }
+
+    private fun listRemoteTab(tab: RemoteBrowserTabs.Tab) {
+        val path = tab.state.path
+        val request = ++tab.listRequest
+        tab.listJob?.cancel()
+        tab.needsListing = false
+        updateRemoteTab(tab) { it.copy(loading = true, error = null) }
+        tab.listJob = viewModelScope.launch {
+            try {
+                val entries = tab.connection.client.list(path)
+                ensureActive()
+                if (tab.listRequest == request && tab.state.path == path) {
+                    tab.needsListing = false
+                    updateRemoteTab(tab) { state ->
+                        val updated = state.copy(entries = entries, loading = false)
+                        val available = if (updated.selectedPaths.isEmpty()) emptyList() else visibleRemoteEntries(updated).map(RemoteEntry::path)
+                        updated.copy(selectedPaths = RemoteSelectionRules.retainAvailable(updated.selectedPaths, available))
+                    }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (tab.listRequest == request && tab.state.path == path) updateRemoteTab(tab) {
+                    it.copy(loading = false, error = RemoteErrorPresenter.present(tab.connection.profile.protocol, RemoteOperation.LIST, error))
+                }
+            } finally {
+                if (tab.listRequest == request) tab.listJob = null
             }
-            runCatching { client.list(normalizedPath) }
-                .onSuccess { entries ->
-                    _networkState.update { state ->
-                        if (state.path != normalizedPath) {
-                            state
-                        } else {
-                            val updated = state.copy(entries = entries, loading = false)
-                            val available = visibleRemoteEntries(updated).map(RemoteEntry::path)
-                            updated.copy(
-                                selectedPaths = RemoteSelectionRules.retainAvailable(updated.selectedPaths, available),
-                            )
-                        }
-                    }
-                }
-                .onFailure { error ->
-                    _networkState.update {
-                        it.copy(loading = false, error = RemoteErrorPresenter.present(protocol, RemoteOperation.LIST, error))
-                    }
-                }
         }
+    }
+
+    private fun remoteFolderChanged(connection: RemoteBrowserConnection, path: String) {
+        remoteTabs.all().filter { it.connection === connection && it.state.path == path }.forEach { tab ->
+            if (remoteTabs.active === tab) listRemoteTab(tab) else {
+                tab.listRequest += 1
+                tab.listJob?.cancel()
+                tab.listJob = null
+                tab.needsListing = true
+                tab.state = tab.state.copy(entries = emptyList(), loading = true, error = null)
+            }
+        }
+    }
+
+    private fun refreshRemoteAfterEdit(profileId: String, path: String) {
+        remoteTabs.connection(profileId)?.let { remoteFolderChanged(it, RemotePath.normalize("$path/..")) }
     }
 
     fun toggleRemoteSelection(path: String) {
         var limitReached = false
-        _networkState.update { state ->
+        updateActiveRemoteTab { state ->
             val available = visibleRemoteEntries(state).map(RemoteEntry::path)
             val result = RemoteSelectionRules.toggle(
                 current = state.selectedPaths,
@@ -6901,7 +7030,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectAllRemote() {
         var limitReached = false
-        _networkState.update { state ->
+        updateActiveRemoteTab { state ->
             val result = RemoteSelectionRules.selectAll(
                 availablePaths = visibleRemoteEntries(state).map(RemoteEntry::path),
                 maximum = RemoteCopyEngine.MAX_SELECTED_ROOTS,
@@ -6914,7 +7043,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectRemotePaths(paths: List<String>) {
         var limitReached = false
-        _networkState.update { state ->
+        updateActiveRemoteTab { state ->
             val available = visibleRemoteEntries(state).map(RemoteEntry::path).toHashSet()
             val requested = paths.filter(available::contains).distinct()
             val result = RemoteSelectionRules.selectAll(requested, RemoteCopyEngine.MAX_SELECTED_ROOTS)
@@ -6927,7 +7056,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setRemoteSelection(paths: List<String>, selected: Boolean) {
         if (paths.isEmpty()) return
         var limitReached = false
-        _networkState.update { state ->
+        updateActiveRemoteTab { state ->
             val result = RemoteSelectionRules.set(
                 current = state.selectedPaths,
                 availablePaths = visibleRemoteEntries(state).map(RemoteEntry::path),
@@ -6942,7 +7071,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearRemoteSelection() {
-        _networkState.update { it.copy(selectedPaths = emptySet()) }
+        updateActiveRemoteTab { it.copy(selectedPaths = emptySet()) }
     }
 
     fun copyRemoteSelection() {
@@ -7034,7 +7163,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val profile = graph.networkProfiles.list().firstOrNull { it.id == profileId }
             if (profile == null) {
-                _networkState.update { it.copy(loading = false, error = RemoteErrorPresenter.invalidProfile("Profilis neberastas")) }
+                setRemoteConnectionError(RemoteErrorPresenter.invalidProfile("Profilis neberastas"))
             } else {
                 connectNetwork(profile)
             }
@@ -7092,12 +7221,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun remoteUpload(localPaths: List<String>, remoteDirectory: String = _networkState.value.path): Boolean {
-        val client = remoteClient ?: return false
+        val connection = remoteTabs.active?.connection ?: return false
         val sources = localPaths.distinct().map(::File)
         if (sources.isEmpty() || sources.size > RemoteCopyEngine.MAX_SELECTED_ROOTS) return false
         val normalizedRemoteDirectory = RemotePath.normalize(remoteDirectory)
         return graph.operationManager.submit("Kopijuojama į serverį: ${sources.size}") {
-            val result = graph.remoteCopies.upload(sources, normalizedRemoteDirectory, client, this)
+            val result = graph.remoteCopies.upload(sources, normalizedRemoteDirectory, connection.client, this)
             if (result.failures.isNotEmpty()) {
                 completeWithErrors(
                     result.failures.size,
@@ -7106,7 +7235,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 note("Nukopijuota į $normalizedRemoteDirectory")
             }
-            if (result.copiedRoots > 0) refreshRemote(normalizedRemoteDirectory)
+            if (result.copiedRoots > 0) withContext(Dispatchers.Main.immediate) {
+                remoteFolderChanged(connection, normalizedRemoteDirectory)
+            }
         }.onFailure { message(it.message ?: "Įkėlimo pradėti nepavyko", true) }.isSuccess
     }
 
@@ -7165,10 +7296,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun remoteCreateItem(name: String, directory: Boolean) {
-        val client = remoteClient ?: return
-        val state = _networkState.value
-        val protocol = state.connectedProfile?.protocol ?: return
-        val parentPath = state.path
+        val tab = remoteTabs.active ?: return
+        val parentPath = tab.state.path
         val safeName = FileSystemRules.validateFileName(name).fold(
             onSuccess = { it },
             onFailure = {
@@ -7177,36 +7306,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             },
         )
         val operation = if (directory) RemoteOperation.CREATE_DIRECTORY else RemoteOperation.CREATE_FILE
-        viewModelScope.launch {
-            _networkState.update { it.copy(loading = true, error = null) }
-            runCatching {
-                val target = RemotePath.join(parentPath, safeName)
-                if (directory) client.createDirectory(target) else client.createFile(target)
-            }
-                .onSuccess {
-                    if (_networkState.value.path == parentPath) refreshRemote(parentPath)
-                    else _networkState.update { it.copy(loading = false) }
-                }
-                .onFailure { error ->
-                    _networkState.update {
-                        it.copy(loading = false, error = RemoteErrorPresenter.present(protocol, operation, error))
-                    }
-                }
+        performRemoteMutation(tab, parentPath, operation) { client ->
+            val target = RemotePath.join(parentPath, safeName)
+            if (directory) client.createDirectory(target) else client.createFile(target)
         }
     }
 
     fun remoteRename(entry: RemoteEntry, name: String) {
-        val client = remoteClient ?: return
-        val protocol = _networkState.value.connectedProfile?.protocol ?: return
+        val tab = remoteTabs.active ?: return
+        val parent = RemotePath.normalize("${entry.path}/..")
+        if (tab.state.path != parent) return
+        performRemoteMutation(tab, parent, RemoteOperation.RENAME) { client ->
+            client.rename(entry.path, RemotePath.join(parent, name))
+        }
+    }
+
+    private fun performRemoteMutation(tab: RemoteBrowserTabs.Tab, path: String, operation: RemoteOperation,
+                                      action: suspend (RemoteClient) -> Unit) {
+        if (!remoteMutations.add(tab.connection)) {
+            message("Operacija jau vykdoma", true)
+            return
+        }
+        val requestAtStart = tab.listRequest
+        updateRemoteTab(tab) { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            _networkState.update { it.copy(loading = true, error = null) }
-            runCatching { client.rename(entry.path, RemotePath.join(_networkState.value.path, name)) }
-                .onSuccess { refreshRemote() }
-                .onFailure { error ->
-                    _networkState.update {
-                        it.copy(loading = false, error = RemoteErrorPresenter.present(protocol, RemoteOperation.RENAME, error))
-                    }
-                }
+            try {
+                action(tab.connection.client)
+                remoteFolderChanged(tab.connection, path)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val info = RemoteErrorPresenter.present(tab.connection.profile.protocol, operation, error)
+                if (remoteTabs.contains(tab) && tab.state.path == path && tab.listRequest == requestAtStart) {
+                    updateRemoteTab(tab) { it.copy(loading = false, error = info) }
+                } else message(info.title, true)
+            } finally { remoteMutations.remove(tab.connection) }
         }
     }
 
@@ -7215,12 +7349,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun remoteDelete(entries: List<RemoteEntry>) {
-        val client = remoteClient ?: return
-        val protocol = _networkState.value.connectedProfile?.protocol ?: return
+        val tab = remoteTabs.active ?: return
+        val path = tab.state.path
+        val client = tab.connection.client
         val selected = entries.distinctBy { RemotePath.normalize(it.path) }.take(RemoteCopyEngine.MAX_SELECTED_ROOTS)
         if (selected.isEmpty()) return
         graph.operationManager.submit("Šalinama iš serverio: ${selected.size}") {
-            _networkState.update { it.copy(loading = true, error = null) }
             var firstFailure: Throwable? = null
             var deleted = 0
             setTotals(selected.size, selected.takeIf { values -> values.none(RemoteEntry::directory) }?.sumOf(RemoteEntry::sizeBytes))
@@ -7228,23 +7362,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 checkpoint()
                 runCatching { client.delete(entry.path, recursive = entry.directory) }
                     .onSuccess { deleted += 1; progress(itemDelta = 1, byteDelta = entry.sizeBytes.takeIf { !entry.directory } ?: 0L, currentName = entry.name) }
-                    .onFailure { if (firstFailure == null) firstFailure = it }
+                    .onFailure { if (it is CancellationException) throw it; if (firstFailure == null) firstFailure = it }
             }
-            clearRemoteSelection()
-            val failure = firstFailure
-            if (failure == null) {
-                refreshRemote()
-            } else if (deleted > 0) {
-                completeWithErrors(selected.size - deleted, "Ištrinta: $deleted, nepavyko ištrinti: ${selected.size - deleted}")
-                refreshRemote()
-                message("Ištrinta: $deleted, nepavyko ištrinti: ${selected.size - deleted}", true)
-            } else {
-                _networkState.update {
-                    it.copy(
-                        loading = false,
-                        error = RemoteErrorPresenter.present(protocol, RemoteOperation.DELETE, failure),
-                    )
+            withContext(Dispatchers.Main.immediate) {
+                if (tab.state.path == path) updateRemoteTab(tab) {
+                    it.copy(selectedPaths = it.selectedPaths - selected.map(RemoteEntry::path).toSet())
                 }
+                if (deleted > 0) remoteFolderChanged(tab.connection, path)
+            }
+            val failure = firstFailure
+            if (failure != null && deleted > 0) {
+                completeWithErrors(selected.size - deleted, "Ištrinta: $deleted, nepavyko ištrinti: ${selected.size - deleted}")
+                message("Ištrinta: $deleted, nepavyko ištrinti: ${selected.size - deleted}", true)
+            } else if (failure != null) {
+                val info = RemoteErrorPresenter.present(tab.connection.profile.protocol, RemoteOperation.DELETE, failure)
+                withContext(Dispatchers.Main.immediate) {
+                    if (tab.state.path == path) updateRemoteTab(tab) {
+                        it.copy(error = info)
+                    }
+                }
+                throw IllegalStateException(info.title)
             }
         }.onFailure { message(it.message ?: "Trynimo pradėti nepavyko", true) }
     }
@@ -7255,30 +7392,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSyncMode(mode: SyncMode) {
+        resetRemoteSync()
         _syncState.update { it.copy(mode = mode, preview = null, error = null) }
     }
 
     fun setSyncConflictPolicy(policy: SyncConflictPolicy) {
+        resetRemoteSync()
         _syncState.update { it.copy(conflictPolicy = policy, preview = null, error = null) }
     }
 
     fun previewSync() {
-        val client = remoteClient ?: return
+        val tab = remoteTabs.active ?: return
+        val client = tab.connection.client
         val local = activePanelState().path
-        val remote = _networkState.value.path
+        val remote = tab.state.path
         val mode = _syncState.value.mode
         val policy = _syncState.value.conflictPolicy
-        viewModelScope.launch {
+        val request = ++syncPreviewRequestId
+        syncPreviewJob?.cancel()
+        syncPreviewJob = viewModelScope.launch {
             _syncState.update { it.copy(localRoot = local, remoteRoot = remote, running = true, preview = null, error = null) }
             runCatching { graph.sync.preview(File(local), remote, client, mode, policy) }
-                .onSuccess { preview -> _syncState.update { it.copy(preview = preview, running = false) } }
-                .onFailure { error -> _syncState.update { it.copy(running = false, error = error.message) } }
+                .onSuccess { preview -> if (syncPreviewRequestId == request) _syncState.update { it.copy(preview = preview, running = false) } }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    if (syncPreviewRequestId == request) _syncState.update { it.copy(running = false, error = error.message) }
+                }
+        }
+    }
+
+    private fun resetRemoteSync() {
+        ++syncPreviewRequestId
+        syncPreviewJob?.cancel()
+        syncPreviewJob = null
+        val path = remoteTabs.active?.state?.path
+        _syncState.update { state ->
+            if (path == null) SyncUiState() else state.copy(remoteRoot = path, localRoot = activePanelState().path,
+                running = false, preview = null, error = null)
         }
     }
 
     fun executeSync() {
-        val client = remoteClient ?: return
+        val tab = remoteTabs.active ?: return
+        val client = tab.connection.client
         val snapshot = _syncState.value
+        if (snapshot.remoteRoot != tab.state.path) return
         val preview = snapshot.preview ?: return
         graph.operationManager.submit("Sinchronizuojama") {
             val fresh = graph.sync.preview(
@@ -7291,6 +7449,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             require(fresh == preview) { "Turinys pasikeitė po peržiūros; atnaujinkite sinchronizavimo planą" }
             require(fresh.actions.none { it.type == SyncActionType.CONFLICT }) { "Plane liko neišspręstų konfliktų" }
             graph.sync.execute(fresh, File(snapshot.localRoot), snapshot.remoteRoot, client, this)
+            withContext(Dispatchers.Main.immediate) { remoteFolderChanged(tab.connection, snapshot.remoteRoot) }
         }.onSuccess {
             _syncState.update { it.copy(preview = null) }
         }.onFailure { message(it.message ?: "Sinchronizavimo pradėti nepavyko", true) }
@@ -7343,7 +7502,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun installUpdate() = graph.updates.installReady()
 
     fun disconnectNetwork() {
-        viewModelScope.launch { disconnectRemote() }
+        val connection = remoteTabs.active?.connection ?: return
+        remoteConnectJob?.cancel()
+        closeRemoteTabs(remoteTabs.all().filter { it.connection === connection })
     }
 
     fun cancelOperation(id: String) = graph.durableTransfers.cancel(id)
@@ -7384,8 +7545,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             graph.privilegedFiles.discardPreview(previewTarget.privilegedCachedFile())
             discardArchiveMaterializations()
         }
-        remoteClient?.let { client -> graph.applicationScope.launch { client.close() } }
-        remoteClient = null
+        remoteConnectJob?.cancel()
+        syncPreviewJob?.cancel()
+        retireRemoteConnections(remoteTabs.remove(remoteTabs.all()))
+        activeRemoteConnection = null
         super.onCleared()
     }
 
@@ -7840,41 +8003,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun saveRemoteOrigin(session: EditSession, forceOverwrite: Boolean): EditSaveResult {
         val origin = session.origin as? EditOrigin.Remote ?: error("Edit session is not remote")
-        val profile = _networkState.value.connectedProfile
-        val client = remoteClient
-        require(profile?.id == origin.profileId && client != null) {
+        val connection = activeRemoteConnection
+        require(connection?.profile?.id == origin.profileId) {
             "Prieš išsaugodami pradiniame serveryje vėl prisijunkite prie ${origin.connectionName}"
         }
-        return graph.remoteEdits.saveOrigin(session, client, forceOverwrite)
+        return graph.remoteEdits.saveOrigin(session, requireNotNull(connection).client, forceOverwrite)
     }
 
-    private suspend fun disconnectRemote() {
-        cancelRemoteFileOpen()
-        val client = remoteClient
-        remoteClient = null
-        runCatching { client?.close() }
-        _networkState.update {
-            it.copy(
-                connectedProfile = null,
-                path = "/",
-                entries = emptyList(),
-                selectedPaths = emptySet(),
-                backHistory = emptyList(),
-                forwardHistory = emptyList(),
-                openingPath = null,
-                loading = false,
-                error = null,
-            )
+    private fun closeRemoteTabs(tabs: List<RemoteBrowserTabs.Tab>) {
+        if (tabs.isEmpty()) return
+        val previous = remoteTabs.active
+        if (previous in tabs) cancelRemoteFileOpen()
+        val retired = remoteTabs.remove(tabs)
+        if (retired.any { it.profile.id == _remoteClipboard.value?.profileId }) _remoteClipboard.value = null
+        retireRemoteConnections(retired)
+        if (remoteTabs.active !== previous) onRemoteBrowserChanged() else publishRemoteBrowser()
+    }
+
+    private fun retireRemoteConnections(connections: Set<RemoteBrowserConnection>) {
+        connections.forEach { connection ->
+            if (!retiringRemoteConnections.add(connection)) return@forEach
+            graph.applicationScope.launch(Dispatchers.Main.immediate) {
+                try { connection.client.close() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) {
+                    message(RemoteErrorPresenter.present(connection.profile.protocol, RemoteOperation.CONNECT, error).title, true)
+                }
+                finally { retiringRemoteConnections.remove(connection) }
+            }
         }
-        _remoteClipboard.value = null
-        _syncState.value = SyncUiState()
     }
 
     private fun cancelRemoteFileOpen() {
         remoteFileOpenRequestId += 1
         remoteFileOpenJob?.cancel()
         remoteFileOpenJob = null
-        _networkState.update { state ->
+        updateActiveRemoteTab { state ->
             if (state.openingPath == null) state else state.copy(openingPath = null)
         }
     }

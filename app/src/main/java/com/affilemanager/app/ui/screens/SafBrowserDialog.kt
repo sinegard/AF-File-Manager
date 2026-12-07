@@ -89,6 +89,7 @@ import com.affilemanager.app.model.SortDirection
 import com.affilemanager.app.model.SortMode
 import com.affilemanager.app.ui.MainViewModel
 import com.affilemanager.app.ui.SafBrowserUiState
+import com.affilemanager.app.ui.components.DirectoryBrowserLayout
 import com.affilemanager.app.ui.components.DirectoryBrowserToolbar
 import com.affilemanager.app.ui.components.DirectoryGridItemContent
 import com.affilemanager.app.ui.components.DirectoryDisplayMenuItems
@@ -158,7 +159,7 @@ fun SafBrowserDialog(
     val navigateBack: () -> Unit = { if (!viewModel.navigateSafBack()) onDismiss() }
     AfDialog(onDismissRequest = navigateBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         com.affilemanager.app.ui.theme.AppearancePage(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
+            DirectoryBrowserLayout(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues()), bars = {
                 DirectoryBrowserToolbar(
                     title = state.title,
                     path = safLocationLabel(state),
@@ -244,6 +245,7 @@ fun SafBrowserDialog(
                     onToggleSelectAll = { viewModel.toggleAllSafSelection(displayedEntries.map(SafEntry::uri)) },
                     modifier = Modifier.testTag("saf_selection_header"),
                 )
+            }) {
                 state.error?.let { error ->
                     Card(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                         LText(error, modifier = Modifier.padding(14.dp), color = MaterialTheme.colorScheme.error)

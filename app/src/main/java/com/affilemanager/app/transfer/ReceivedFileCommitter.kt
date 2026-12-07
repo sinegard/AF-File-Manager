@@ -14,7 +14,14 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 
 /** Storage boundary for a fully received, synced file. */
-class ReceivedFileCommitter internal constructor(private val moveFile: (File, File) -> Unit) {
+class ReceivedFileCommitter internal constructor(
+    private val moveFile: (File, File) -> Unit,
+    private val openNewTarget: (File) -> FileChannel,
+) {
+    internal constructor(moveFile: (File, File) -> Unit) : this(moveFile, { target ->
+        FileChannel.open(target.toPath(), CREATE_NEW, WRITE, NOFOLLOW_LINKS)
+    })
+
     constructor() : this({ source, target -> Files.move(source.toPath(), target.toPath()); Unit })
 
     internal fun commit(
@@ -79,7 +86,7 @@ class ReceivedFileCommitter internal constructor(private val moveFile: (File, Fi
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             onCopyPhase(TransferPhase.COMMIT_COPY_OPEN)
-            FileChannel.open(target.toPath(), CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { output ->
+            openNewTarget(target).use { output ->
                 created = true
                 targetKey = attributes(target).fileKey()
                 onCopyPhase(TransferPhase.COMMIT_COPY_READ)

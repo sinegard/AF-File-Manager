@@ -2,6 +2,13 @@
 
 This file records the user-visible changes in AF File Manager releases.
 
+## [0.51.0] - 2026-12-07
+
+- Open SFTP folders in separate tabs, on the same server or on different servers. Use **+** for the current folder or **Connect** in the tab menu for another saved server.
+- In **More → Appearance**, hide the **File locations** heading or move the folder navigation and action bars to the bottom.
+- If Android blocks the final save of an incoming file, choose **Open Android system files** in the receive-folder menu and grant access to the same folder. Your file-type folders can stay where they are.
+- A manual phone-receive session can stay open in the background between transfers. Use **Stop receiving** when you’re done.
+
 ## [0.50.0] - 2026-11-30
 
 - Syncthing’s `.stignore` opens directly in the text editor. Use **Text editor** in the preview menu for unrecognized text files, including files you want to edit and save back over SFTP.

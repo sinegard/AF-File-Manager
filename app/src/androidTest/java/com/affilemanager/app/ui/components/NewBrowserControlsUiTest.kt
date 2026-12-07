@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.affilemanager.app.data.*
 import com.affilemanager.app.ui.localization.AppLanguageManager
 import com.affilemanager.app.ui.theme.AFFileManagerTheme
+import com.affilemanager.app.ui.theme.AppearanceSettings
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -27,8 +28,9 @@ class NewBrowserControlsUiTest {
         val entry = com.affilemanager.app.network.RemoteEntry("remote.txt", "/remote.txt", false, 5L, null)
         val state = mutableStateOf(com.affilemanager.app.ui.NetworkUiState(entries = listOf(entry)))
         val visibility = mutableStateOf(FeatureVisibility(setOf(OptionalFeature.FILE_COPY, OptionalFeature.FILE_INFO, OptionalFeature.FILE_DELETE, OptionalFeature.FILE_RENAME)))
+        val appearance = mutableStateOf(AppearanceSettings())
         var copies = 0
-        compose.setContent { AFFileManagerTheme {
+        compose.setContent { AFFileManagerTheme(settings = appearance.value) {
             CompositionLocalProvider(LocalFeatureVisibility provides visibility.value) {
                 com.affilemanager.app.ui.screens.RemoteBrowser(state.value, "/local",
                     onBack = {}, onForward = {}, onUp = {}, onRefresh = {}, onOpen = {}, onDownload = {},
@@ -39,6 +41,16 @@ class NewBrowserControlsUiTest {
                     onSync = {}, onToggleHidden = {}, onToggleGrid = {}, onSort = {}, onDisconnect = {})
             }
         } }
+        fun listBounds() = compose.onNodeWithTag("remote_list").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        fun toolbarBounds() = compose.onNodeWithTag("directory_toolbar_remote").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(toolbarBounds().bottom <= listBounds().top + 1f)
+        compose.runOnIdle { appearance.value = appearance.value.copy(browserBarsAtBottom = true) }
+        assertTrue(listBounds().bottom <= toolbarBounds().top + 1f)
+        val path = compose.onNode(
+            hasText("/") and !hasAnyAncestor(hasTestTag("directory_toolbar_remote")),
+            useUnmergedTree = true,
+        )
+        assertTrue(path.fetchSemanticsNode().boundsInRoot.top >= listBounds().bottom - 1f)
         compose.onNodeWithContentDescription("File actions: remote.txt").performClick()
         compose.onNodeWithText("Copy to phone").assertDoesNotExist()
         compose.onNodeWithText("Info").assertDoesNotExist()

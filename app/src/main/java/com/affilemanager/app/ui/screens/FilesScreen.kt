@@ -195,6 +195,7 @@ import com.affilemanager.app.ui.components.DirectoryDisplayMenuItems
 import com.affilemanager.app.ui.components.DirectoryEntryFilter
 import com.affilemanager.app.ui.components.DirectoryEntryFilterDialog
 import com.affilemanager.app.ui.components.DirectoryEntryFilterRules
+import com.affilemanager.app.ui.components.DirectoryBrowserLayout
 import com.affilemanager.app.ui.components.DirectoryBrowserToolbar
 import com.affilemanager.app.ui.components.DirectoryLayoutButton
 import com.affilemanager.app.ui.components.DirectoryDisplaySettingsDialog
@@ -963,11 +964,7 @@ private fun FilePanel(
     val scrollKey = remember(tabs.activeTabId, state.path, state.grid) {
         FileScrollKey(tabId = tabs.activeTabId, path = state.path, grid = state.grid)
     }
-    Column(
-        modifier = modifier
-            .fillMaxHeight(),
-    ) {
-        PanelTabsBar(panelId, tabs, viewModel)
+    DirectoryBrowserLayout(modifier.fillMaxHeight(), leading = { PanelTabsBar(panelId, tabs, viewModel) }, bars = {
         StableDirectoryHeader(state.selectedPaths.isNotEmpty()) {
         if (state.selectedPaths.isNotEmpty()) {
             SelectionHeader(
@@ -1034,6 +1031,7 @@ private fun FilePanel(
         }
 
         Breadcrumbs(state.path) { path -> viewModel.navigate(panelId, path) }
+    }) {
         if (state.loading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             LText(

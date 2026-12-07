@@ -80,6 +80,7 @@ import com.affilemanager.app.model.SortDirection
 import com.affilemanager.app.model.SortMode
 import com.affilemanager.app.ui.MainViewModel
 import com.affilemanager.app.ui.TrashBrowserUiState
+import com.affilemanager.app.ui.components.DirectoryBrowserLayout
 import com.affilemanager.app.ui.components.DirectoryBrowserToolbar
 import com.affilemanager.app.ui.components.AfModalDialog
 import com.affilemanager.app.ui.components.DirectoryDisplayMenuItems
@@ -147,7 +148,7 @@ fun TrashBrowserDialog(
         com.affilemanager.app.ui.theme.AppearancePage(
             modifier = Modifier.fillMaxSize().testTag("trash-browser-dialog"),
         ) {
-            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            DirectoryBrowserLayout(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), bars = {
                 DirectoryBrowserToolbar(
                     title = state.rootName ?: uiText("Šiukšliadėžė"),
                     path = trashLocationLabel(state),
@@ -233,6 +234,7 @@ fun TrashBrowserDialog(
                     )
                 }
                 HorizontalDivider()
+            }) {
                 if (state.loading || state.emptying) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
 
                 AfPullToRefresh(
