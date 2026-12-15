@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">ಭಾಷೆ</string>
-    <string name="language_description">ಅಪ್ಲಿಕೇಶನ್ ಇಂಟರ್ಫೇಸ್ ಭಾಷೆ. ಬದಲಾವಣೆ ನಂತರ ವಿಂಡೋ ರಿಫ್ರೆಶ್.</string>
-    <string name="language_english">ಇಂಗ್ಲಿಷ್</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">“%1$s” ಜೊತೆ ತೆರೆಯಿರಿ</string>
     <string name="edit_with_chooser_title">“%1$s” ಅನ್ನು ಸಂಪಾದಿಸಿ</string>
     <string name="share_file_chooser_title">ಫೈಲ್ ಹಂಚಿಕೆ</string>
@@ -12,7 +8,7 @@
     <string name="lan_transfer_channel_name">ಸ್ಥಳೀಯ ನೆಟ್ವರ್ಕ್ ಫೈಲ್ ವರ್ಗಾವಣೆ</string>
     <string name="lan_transfer_channel_description">ನೀವು LAN ಫೈಲ್ ವರ್ಗಾವಣೆ ನಡೆಸುವಾಗ ಮಾತ್ರ ತೋರಿಸಲಾಗಿದೆ</string>
     <string name="lan_transfer_starting_title">AF File Manager LAN ವರ್ಗಾವಣೆ</string>
-    <string name="lan_transfer_starting_text">ಆರಂಭಿಕ ಸರ್ವರ್...</string>
+    <string name="lan_transfer_starting_text">ಆರಂಭಿಕ ಸರ್ವರ್…</string>
     <string name="lan_transfer_running_title">AF File Manager LAN ವರ್ಗಾವಣೆ ಚಾಲನೆಯಲ್ಲಿರುತ್ತದೆ</string>
     <string name="nearby_transfer_channel_name">ಹತ್ತಿರದ ಫೋನ್ ವರ್ಗಾವಣೆ</string>
     <string name="nearby_transfer_notification_title">AF File Manager ದೂರವಾಣಿ ವರ್ಗಾವಣೆ</string>

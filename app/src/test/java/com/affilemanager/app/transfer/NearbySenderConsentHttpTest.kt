@@ -14,16 +14,24 @@ import java.util.concurrent.atomic.AtomicLong
 /** Real sockets, no client UI assumptions: even someone with the code cannot write without consent. */
 class NearbySenderConsentHttpTest {
     @get:Rule val temporary = TemporaryFolder()
-    private val client = OkHttpClient.Builder().followRedirects(false).build()
+    private lateinit var client: OkHttpClient
+    private lateinit var session: LanServerSession
+    private fun start(server: LanHttpServer): Int {
+        session = server.start()
+        assertEquals("https", session.scheme)
+        client = NearbyTls.client(OkHttpClient(), session.code)
+        return session.port
+    }
     private val address = InetAddress.getLoopbackAddress()
 
     @Test fun validMaximumUnicodeCodeAndDeviceNameFitTheBoundedPhoneHandshakeWithoutGrantingConsent() {
         val root = temporary.newFolder("unicode")
         val code = "界".repeat(LanTransferOptions.MAX_PASSWORD_LENGTH)
         LanHttpServer(root, address, requestedCode = code, requireSenderApproval = true).use { server ->
-            val body = FormBody.Builder().add("code", code).add("client", NearbySenderApproval.clientId()).add("name", "名".repeat(64)).build()
+            val port = start(server)
+            val body = FormBody.Builder().add("code", session.code).add("client", NearbySenderApproval.clientId()).add("name", "名".repeat(64)).build()
             assertTrue(body.contentLength() > 1_024 && body.contentLength() <= 2_048)
-            val request = Request.Builder().url("http://127.0.0.1:${server.start().port}/login")
+            val request = Request.Builder().url("https://127.0.0.1:$port/login")
                 .header("X-AF-Sender-Approval", "1").post(body).build()
             client.newCall(request).execute().use { assertEquals(202, it.code); assertNull(it.header("Set-Cookie")) }
             assertEquals(64, server.pendingNearbySenders().single().name.length)
@@ -36,23 +44,23 @@ class NearbySenderConsentHttpTest {
         override fun toString() = "HttpResult($status)"
     }
     private fun request(port: Int, path: String, body: String? = null, cookie: String? = null, ticket: String? = null): Reply {
-        val request = Request.Builder().url("http://127.0.0.1:$port$path")
+        val request = Request.Builder().url("https://127.0.0.1:$port$path")
             .apply { if (body != null) post(body.toRequestBody()); cookie?.let { header("Cookie", it) }; ticket?.let { header("X-AF-Approval-Request", it) } }.build()
-        return client.newCall(request).execute().use { Reply(it.code, it.headers, it.body!!.string()) }
+        return client.newCall(request).execute().use { Reply(it.code, it.headers, it.body.string()) }
     }
     private fun login(port: Int, modern: Boolean = true): Reply {
-        val request = Request.Builder().url("http://127.0.0.1:$port/login")
+        val request = Request.Builder().url("https://127.0.0.1:$port/login")
             .apply { if (modern) header("X-AF-Sender-Approval", "1") }
-            .post(FormBody.Builder().add("code", "fixture-private-code").add("client", NearbySenderApproval.clientId())
+            .post(FormBody.Builder().add("code", session.code).add("client", NearbySenderApproval.clientId())
                 .add("name", "Owned test sender").build()).build()
-        return client.newCall(request).execute().use { Reply(it.code, it.headers, it.body!!.string()) }
+        return client.newCall(request).execute().use { Reply(it.code, it.headers, it.body.string()) }
     }
 
     @Test fun codePendingTicketDecisionIdAndForgedCookieCannotBypassConsentOrCreateAnyFiles() {
         val root = temporary.newFolder("no-consent")
         root.resolve("original.txt").writeText("preserve original")
         LanHttpServer(root, address, requestedCode = "fixture-private-code", requireSenderApproval = true).use { server ->
-            val port = server.start().port
+            val port = start(server)
             assertEquals(400, login(port, modern = false).status)
             val pending = login(port)
             assertEquals(202, pending.status); assertNull(pending.cookie)
@@ -78,19 +86,26 @@ class NearbySenderConsentHttpTest {
         val root = temporary.newFolder("approved")
         root.resolve("private.txt").writeText("not shared for download")
         var granted: String? = null
-        LanHttpServer(root, address, requestedCode = "fixture-private-code", requireSenderApproval = true).use { server ->
-            val port = server.start().port
+        val sender = java.util.concurrent.atomic.AtomicReference<String?>()
+        val upload = java.util.concurrent.atomic.AtomicReference<TransferFileProgress?>()
+        LanHttpServer(root, address, requestedCode = "fixture-private-code", requireSenderApproval = true,
+            onNearbyNamedMessage = { name, _ -> sender.set(name) },
+            onUploadProgress = { row -> row.files.lastOrNull()?.let(upload::set) }).use { server ->
+            val port = start(server)
             val pending = login(port)
             assertFalse(root.resolve("received.txt").exists())
             assertTrue(server.decideNearbySender(server.pendingNearbySenders().single().id, true))
             val accepted = request(port, "/nearby/approval", "", ticket = pending.ticket)
             assertEquals(200, accepted.status); assertNotNull(accepted.cookie); granted = accepted.cookie
+            assertEquals(200, request(port, "/nearby/message", "hello", accepted.cookie).status)
+            assertEquals("Owned test sender", sender.get())
             assertEquals(201, request(port, "/upload?name=received.txt", "byte-exact allowed content", accepted.cookie).status)
+            assertEquals("Owned test sender", upload.get()?.senderName)
             assertEquals("byte-exact allowed content", root.resolve("received.txt").readText())
             for (path in listOf("/", "/list", "/download?path=private.txt")) assertEquals(403, request(port, path, cookie = granted).status)
         }
         LanHttpServer(root, address, requestedCode = "fixture-private-code", requireSenderApproval = true).use { next ->
-            val port = next.start().port
+            val port = start(next)
             assertEquals(401, request(port, "/upload?name=stale.txt", "no", granted).status)
             assertEquals(202, login(port).status)
             assertFalse(root.resolve("stale.txt").exists())
@@ -102,7 +117,7 @@ class NearbySenderConsentHttpTest {
         val time = AtomicLong(0)
         LanHttpServer(root, address, requestedCode = "fixture-private-code", requireSenderApproval = true,
             approvalNowMillis = time::get).use { server ->
-            val port = server.start().port
+            val port = start(server)
             for (outcome in listOf("reject", "cancel", "expire")) {
                 val pending = login(port)
                 val id = server.pendingNearbySenders().single().id
@@ -126,15 +141,15 @@ class NearbySenderConsentHttpTest {
         // Use the actual private socket IP for group pairing identity validation.
         val local = OkHttpClient.Builder().followRedirects(false).build()
         LanHttpServer(root, groupAddress, requestedCode = "fixture-private-code", groupMode = true, requireSenderApproval = true).use { server ->
-            val port = server.start().port
+            val port = start(server)
             fun call(path: String, data: String? = null, cookie: String? = null, ticket: String? = null, login: Boolean = false): Reply {
-                val req = Request.Builder().url("http://${groupAddress.hostAddress}:$port$path").apply {
-                    if (login) header("X-AF-Sender-Approval", "1").post(FormBody.Builder().add("code", "fixture-private-code")
+                val req = Request.Builder().url("https://${groupAddress.hostAddress}:$port$path").apply {
+                    if (login) header("X-AF-Sender-Approval", "1").post(FormBody.Builder().add("code", session.code)
                         .add("client", NearbySenderApproval.clientId()).add("name", "Group sender").build())
                     else if (data != null) post(data.toRequestBody())
                     cookie?.let { header("Cookie", it) }; ticket?.let { header("X-AF-Approval-Request", it) }
                 }.build()
-                return local.newCall(req).execute().use { Reply(it.code, it.headers, it.body!!.string()) }
+                return NearbyTls.client(local, session.code).newCall(req).execute().use { Reply(it.code, it.headers, it.body.string()) }
             }
             val first = call("/login", login = true); val firstId = server.pendingNearbySenders().single().id
             val second = call("/login", login = true)
@@ -144,7 +159,7 @@ class NearbySenderConsentHttpTest {
             assertEquals(401, call("/upload?name=unapproved.txt", "no", "af_session=${second.ticket}").status)
             assertTrue(server.decideNearbySender(server.pendingNearbySenders().single().id, true))
             val secondCookie = call("/nearby/approval", "", ticket = second.ticket).cookie!!
-            val peer = NearbyPairing.create(groupAddress.hostAddress, 25001, "87654321", "Approved first")
+            val peer = NearbyPairing.create(requireNotNull(groupAddress.hostAddress), 25001, "87654321." + "A".repeat(43), "Approved first")
             assertEquals(200, call("/nearby/group/join", peer.encoded(), firstCookie).status)
             assertTrue(server.removeGroupMember(peer))
             assertEquals(401, call("/upload?name=removed.txt", "no", firstCookie).status)

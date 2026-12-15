@@ -1,12 +1,16 @@
 package com.affilemanager.app.advanced
 
+import com.affilemanager.app.core.StorageSpace
 import com.affilemanager.app.editing.EditLimits
 import com.affilemanager.app.model.FileEntry
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 
-internal class PrivilegedPreviewCache(cacheDirectory: File) {
+internal class PrivilegedPreviewCache(
+    cacheDirectory: File,
+    private val availableBytes: (File) -> Long? = StorageSpace::available,
+) {
     private val root = File(cacheDirectory, "privileged-previews")
 
     init {
@@ -19,8 +23,9 @@ internal class PrivilegedPreviewCache(cacheDirectory: File) {
         // A second request must not delete media still owned by the first player.
         // The caller discards its own destination on close/failure; startup clears stale copies.
         require(root.listFiles()?.size?.let { it < 2 } == true) { "Pirmiausia uždarykite ankstesnę peržiūrą" }
-        val required = Math.addExact(entry.sizeBytes, EditLimits.MIN_FREE_BYTES)
-        require(root.usableSpace <= 0L || root.usableSpace >= required) { "Peržiūrai nepakanka laisvos vietos" }
+        require(StorageSpace.fits(availableBytes(root), entry.sizeBytes, EditLimits.MIN_FREE_BYTES)) {
+            "Peržiūrai nepakanka laisvos vietos"
+        }
         val identity = "${entry.absolutePath}\u0000${entry.sizeBytes}\u0000${entry.modifiedAtMillis}\u0000${UUID.randomUUID()}"
         val directory = File(root, sha256(identity))
         require(directory.mkdir()) { "Peržiūros aplanko sukurti nepavyko" }

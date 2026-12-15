@@ -1,5 +1,6 @@
 package com.affilemanager.app.transfer
 
+import androidx.core.net.toUri
 import android.app.Application
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -31,7 +32,7 @@ internal class NearbySourceReader(
 
     internal fun documentUri(path: String): Uri? {
         if (path.startsWith("content://")) {
-            val uri = Uri.parse(path)
+            val uri = path.toUri()
             val tree = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
             require(app.contentResolver.persistedUriPermissions.any {
                 it.isReadPermission && it.uri.authority == uri.authority &&
@@ -118,7 +119,7 @@ internal class NearbySourceReader(
     fun parent(path: String): String? {
         if (path.isEmpty()) return null
         if (!path.startsWith("content://")) return File(path).parent ?: ""
-        val uri = Uri.parse(path)
+        val uri = path.toUri()
         val tree = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return ""
         val doc = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return ""
         // ExternalStorage document IDs have a stable path. Other providers use opaque IDs;

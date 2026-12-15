@@ -1,5 +1,6 @@
 package com.affilemanager.app.workflow
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -44,7 +45,7 @@ internal class AfDocumentStorage(private val context: Context) {
 
     private suspend fun anchor(location: AfLocationRef, write: Boolean = false): Uri {
         require(location.kind == AfLocationKind.DOCUMENT)
-        val uri = Uri.parse(location.normalized().path)
+        val uri = location.normalized().path.toUri()
         require(DocumentsContract.isTreeUri(uri)) { "A granted document tree is required" }
         val tree = DocumentsContract.getTreeDocumentId(uri)
         require(resolver.persistedUriPermissions.any { permission ->

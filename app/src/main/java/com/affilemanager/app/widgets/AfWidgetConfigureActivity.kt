@@ -1,5 +1,6 @@
 package com.affilemanager.app.widgets
 
+import com.affilemanager.app.ui.components.keyboardAwareInput
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
@@ -112,7 +113,7 @@ internal fun WidgetConfigurationForm(config: AfWidgetConfig, onChange: (AfWidget
             } }
             OutlinedTextField(config.title, { onChange(config.copy(title = it.filterNot(Char::isISOControl).take(120))) },
                 label = { LText("Pavadinimas") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("widget_title_input")
-                    .then(com.affilemanager.app.ui.components.rememberKeyboardAwareInput()))
+                    .keyboardAwareInput())
             if (config.kind == AfWidgetKind.STORAGE) AfActionRow { AfWidgetStorage.entries.forEach { storage ->
                 AfFilterChip(config.storage == storage, { onChange(config.copy(storage = storage)) }, label = { LText(storage.label) },
                     modifier = Modifier.testTag("widget_storage_${storage.name}"))
@@ -127,7 +128,7 @@ internal fun WidgetConfigurationForm(config: AfWidgetConfig, onChange: (AfWidget
                 if (config.sources.isNotEmpty()) config.sources.forEach { Text(File(it).name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 if (config.kind == AfWidgetKind.SEARCH) OutlinedTextField(config.query, { onChange(config.copy(query = it.take(512))) },
                     label = { LText("Ieškoti") }, modifier = Modifier.fillMaxWidth().testTag("widget_search_query")
-                        .then(com.affilemanager.app.ui.components.rememberKeyboardAwareInput()))
+                        .keyboardAwareInput())
             }
             LText("Fono nepermatomumas")
             Slider(config.opacity.toFloat(), { onChange(config.copy(opacity = it.toInt())) }, valueRange = 25f..100f, modifier = Modifier.testTag("widget_opacity"))

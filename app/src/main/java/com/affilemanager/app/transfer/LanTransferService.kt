@@ -57,7 +57,10 @@ data class LanTransferState(
     val phoneReceiver: Boolean = false,
     val pendingSenders: List<NearbySenderRequest> = emptyList(),
     val receiveSessionId: String? = null,
-)
+) {
+    override fun toString(): String =
+        "LanTransferState(status=$status, protocol=$protocol, phoneReceiver=$phoneReceiver, groupMode=$groupMode)"
+}
 
 object LanTransferController {
     private val _state = MutableStateFlow(LanTransferState())
@@ -268,6 +271,7 @@ class LanTransferService : Service() {
         }
         if (intent?.action == "com.affilemanager.app.action.GROUP_BANNER") {
             runCatching { server?.setGroupBanner(intent.getByteArrayExtra("group_banner_bytes"), intent.getByteArrayExtra("group_banner_high_bytes")) }
+                .onSuccess { NearbyTransferHistoryController.updateGroupBanner(intent.getByteArrayExtra("group_banner_bytes")) }
                 .onFailure { LanTransferController.publish(LanTransferController.state.value.copy(message = "Grupės paveikslėlio pakeisti nepavyko")) }
             return START_NOT_STICKY
         }
@@ -321,7 +325,7 @@ class LanTransferService : Service() {
             readOnly = intent.getBooleanExtra(EXTRA_READ_ONLY, false),
             anonymous = intent.getBooleanExtra(EXTRA_ANONYMOUS, false),
         )
-        val groupMode = intent.getBooleanExtra(EXTRA_GROUP_MODE, false) && protocol == LanTransferProtocol.WEB
+        val groupMode = intent.getBooleanExtra(EXTRA_GROUP_MODE, false) && phoneReceiver
         val receiverName = intent.getStringExtra(EXTRA_RECEIVER_NAME).orEmpty()
             .filterNot(Char::isISOControl)
             .take(NearbyPairing.MAX_NAME_LENGTH)
@@ -502,6 +506,7 @@ class LanTransferService : Service() {
             if (groupMode && groupOrganizer) {
                 val organizer = NearbyPairing.create(session.address, session.port, session.code, receiverName)
                 NearbyGroupController.host(NearbyGroupInvite(organizer, groupName))
+                NearbyTransferHistoryController.updateGroupBanner(intent.getByteArrayExtra("group_banner_bytes"))
             }
             if (phoneReceiver && !session.readOnly) {
                 advertiser = NearbyDeviceAdvertiser(this) { error ->
@@ -537,6 +542,14 @@ class LanTransferService : Service() {
         }
         if (phoneReceiver) startup = serviceScope.launch { kotlinx.coroutines.runInterruptible { startWork() } } else startWork()
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if (fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC == 0 ||
+            LanTransferController.state.value.phoneReceiver) return
+        // Request shutdown first. onDestroy fences old callbacks and closes the listener.
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {

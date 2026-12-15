@@ -6,7 +6,9 @@ All interface language packs are static files included in the APK. Changing lang
 
 ## Data processed on the device
 
-Thumbnails and file icons are generated on the device. File content is not sent over the network for preview generation, and the thumbnail cache is not written to disk.
+AF generates thumbnails and file icons on your device. It keeps reusable thumbnails in a private cache on the device, limited to 128 MiB and 2,048 entries. AF invalidates affected thumbnails when it changes files and checks whether a source has changed before reusing a thumbnail. It does not send files to a preview service.
+
+When replacing a document opened through another app or storage provider, AF may keep a private recovery copy of the previous contents. It removes the copy after verifying a successful save or rollback. If recovery cannot be verified, the copy stays in private app storage, outside Android backups. Once AF is unlocked, choose **Save as** to recover it to a new document or **Later** to keep it private. Clearing AF's data or uninstalling it removes any copies you have not recovered.
 
 Files opened from a remote server are staged temporarily in the app's private cache. When editing starts, the redundant preview download is removed as soon as the private working copy is ready. Closing the preview or successfully saving a remote edit removes the remaining temporary copy. A separate file remains only when the user deliberately chooses a destination through Save as or a normal transfer. Stale staging files from an interrupted app process are removed the next time the app starts.
 
@@ -28,7 +30,11 @@ At app launch, no more than once every six hours, AF File Manager checks stable 
 
 The temporary local-network transfer page shares only the folder selected by the user, requires a one-time code, and expires automatically. It stays on the local network unless the user explicitly chooses **Quick Tunnel**. Quick Tunnel creates a temporary public HTTPS address through Cloudflare and routes requests and transferred file content through Cloudflare's network. Cloudflare receives the connection metadata and handles the public HTTPS connection; AF has no Cloudflare account or token. The AF one-time code still controls access, but users should not enable Quick Tunnel for content they do not want routed through a third-party service. Stopping either the tunnel or its AF Web session removes the public route.
 
-Phone groups keep the member directory on the organizer phone. File content is transferred directly between the selected sender and recipient on their local connection rather than through the organizer or an AF-operated server.
+Direct AF phone transfers use encrypted connections, including pairing, messages and group requests. Both phones must support this version of pairing. Local discovery advertises device names and connection information, not the private code. Share the QR code or invitation only with people you trust. The receiving phone must approve each sender before accepting files.
+
+Transfer history stays on your device. It can include messages, file names and paths, sender names and a thumbnail of a shared group picture. A picture you assign to a person in history stays on your phone and is not sent to anyone.
+
+Phone groups keep the member directory on the organizer phone. File content is transferred directly between the selected sender and recipient on their local connection rather than through the organizer or an AF-operated server. Browser, FTP and WebDAV sharing are separate options and do not inherit phone-to-phone encryption.
 
 Protected-folder access is local and optional. When the user enables it, selected paths and file operations are sent only to the local Shizuku or root service on that Android device. AF File Manager does not send those paths or file contents to its own server or any analytics service.
 

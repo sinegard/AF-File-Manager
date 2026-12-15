@@ -39,7 +39,6 @@ class LanRemoteRoundTripAndroidTest {
             client = when (protocol) {
                 NetworkProtocol.FTP -> FtpRemoteClient.connect(profile, password)
                 NetworkProtocol.WEBDAV -> WebDavRemoteClient.connect(profile, password)
-                else -> error("Unexpected protocol")
             }
             assertTrue("Connection must clear its password array", password.all { it == '\u0000' })
             client.createDirectory("/work")
@@ -72,7 +71,6 @@ class LanRemoteRoundTripAndroidTest {
             client = when (protocol) {
                 NetworkProtocol.FTP -> FtpRemoteClient.connect(profile, secret.toCharArray())
                 NetworkProtocol.WEBDAV -> WebDavRemoteClient.connect(profile, secret.toCharArray())
-                else -> error("Unexpected protocol")
             }
             client.download("/work/data.bin", result)
             assertArrayEquals(bytes, result.readBytes())

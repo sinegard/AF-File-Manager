@@ -92,6 +92,7 @@ internal fun NearbyTransferDetails(
     localName: String? = null,
     peerName: String? = null,
     sessionStartedAtMillis: Long? = null,
+    historyPager: (@Composable () -> Unit)? = null,
     chatMessages: List<NearbyChatMessage> = emptyList(),
     chatSending: Boolean = false,
     chatError: String? = null,
@@ -147,15 +148,15 @@ internal fun NearbyTransferDetails(
     }
     val latestMessageId = chatMessages.lastOrNull()?.id
     val outgoingFileCount = (outgoingCount ?: files.size).coerceIn(0, files.size)
-    val incomingFileCount = files.size - outgoingFileCount
-    val gridFileItemCount = (if (outgoingFileCount > 0) 1 + (outgoingFileCount + 3) / 4 else 0) +
-        (if (incomingFileCount > 0) 1 + (incomingFileCount + 3) / 4 else 0)
-    val fileItemCount = if (gridMode) gridFileItemCount else if (files.isNotEmpty()) 1 + files.size else 0
+    fun senderAt(index: Int): String = files[index].senderName?.takeIf(String::isNotBlank)
+        ?: if (index < outgoingFileCount) resolvedLocalName else resolvedPeerName
+    fun startsSender(index: Int): Boolean = index == 0 || index == outgoingFileCount || senderAt(index - 1) != senderAt(index)
+    val gridRows = remember(gridMode, files, outgoingFileCount) {
+        if (gridMode) nearbyGridRows(files, outgoingFileCount) else emptyList()
+    }
+    val fileItemCount = if (gridMode) gridRows.size else if (files.isEmpty()) 0 else files.size + 1
     val focusedListIndex = focusFileIndex?.let { index ->
-        if (!gridMode) 1 + index
-        else if (index < outgoingFileCount) 1 + index / 4
-        else (if (outgoingFileCount > 0) 1 + (outgoingFileCount + 3) / 4 else 0) +
-            1 + (index - outgoingFileCount) / 4
+        if (gridMode) gridRows.indexOfFirst { index in it } else index + 1
     }
     LaunchedEffect(latestMessageId, focusFileKey, gridMode) {
         val messageChanged = latestMessageId != null && latestMessageId != previousMessageId
@@ -185,10 +186,11 @@ internal fun NearbyTransferDetails(
         },
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp)) {
+            historyPager?.invoke()
             if (sessionStartedAtMillis != null) {
                 val dateFormat = rememberLocalizedDateTimeFormat(DateFormat.MEDIUM, DateFormat.SHORT)
                 Text(
-                    "$resolvedPeerName · ${dateFormat.format(Date(sessionStartedAtMillis))}",
+                    "${files.lastOrNull { !it.senderName.isNullOrBlank() }?.senderName ?: chatMessages.lastOrNull { !it.outgoing }?.senderName ?: resolvedPeerName} · ${dateFormat.format(Date(sessionStartedAtMillis))}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 6.dp),
@@ -265,34 +267,20 @@ internal fun NearbyTransferDetails(
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("nearby_transfer_files"),
             ) {
                 if (gridMode) {
-                    if (outgoingFileCount > 0) {
-                        item("outgoing_header") { SenderCapsule(resolvedLocalName, outgoing = true) }
-                        items((outgoingFileCount + 3) / 4, key = { "outgoing_grid_$it" }) { row ->
-                            TransferGridRow(files, row * 4, minOf(outgoingFileCount, (row + 1) * 4),
-                                incoming = false, onPreview = onPreview, onCancelFile = onCancelFile, onRetryFile = onRetryFile)
-                        }
-                    }
-                    if (incomingFileCount > 0) {
-                        item("incoming_header") { SenderCapsule(resolvedPeerName, outgoing = false) }
-                        items((incomingFileCount + 3) / 4, key = { "incoming_grid_$it" }) { row ->
-                            val start = outgoingFileCount + row * 4
-                            TransferGridRow(files, start, minOf(files.size, start + 4),
-                                incoming = true, onPreview = onPreview, onCancelFile = onCancelFile, onRetryFile = onRetryFile)
-                        }
+                    itemsIndexed(gridRows, key = { _, range -> "grid_${range.first}" }) { _, range ->
+                        val incoming = range.first >= outgoingFileCount
+                        if (startsSender(range.first)) SenderCapsule(senderAt(range.first), outgoing = !incoming)
+                        TransferGridRow(files, range.first, range.last + 1, incoming = incoming,
+                            onPreview = onPreview, onCancelFile = onCancelFile, onRetryFile = onRetryFile)
                     }
                 } else {
-                    if (files.isNotEmpty()) item("outgoing_header") {
-                        SenderCapsule(if (outgoingFileCount > 0) resolvedLocalName else resolvedPeerName,
-                            outgoing = outgoingFileCount > 0)
-                    }
+                    if (files.isNotEmpty()) item("sender_header") { SenderCapsule(senderAt(0), outgoing = outgoingFileCount > 0) }
                     itemsIndexed(files, key = { index, file ->
                         val incoming = outgoingCount?.let { index >= it } == true
                         val localIndex = if (incoming) index - requireNotNull(outgoingCount) else index
                         "$incoming:${file.batchId}:$localIndex:${file.relativePath}"
                     }) { index, file ->
-                        if (outgoingCount != null && index == outgoingCount && index > 0) {
-                            SenderCapsule(resolvedPeerName, outgoing = false)
-                        }
+                        if (index > 0 && startsSender(index)) SenderCapsule(senderAt(index), outgoing = index < outgoingFileCount)
                         TransferFileRow(
                             file,
                             index,
@@ -376,6 +364,18 @@ private fun ReceiptMetric(label: String, value: Int, modifier: Modifier = Modifi
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value.toString(), style = MaterialTheme.typography.titleMedium)
         LText(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+/** Never put two senders under the same grid heading. Indices stay in the original file order. */
+internal fun nearbyGridRows(files: List<TransferFileProgress>, outgoing: Int): List<IntRange> = buildList {
+    var start = 0
+    while (start < files.size) {
+        var end = start + 1
+        val limit = minOf(start + 4, if (start < outgoing) outgoing else files.size)
+        while (end < limit && files[start].senderName == files[end].senderName) end++
+        add(start until end)
+        start = end
     }
 }
 

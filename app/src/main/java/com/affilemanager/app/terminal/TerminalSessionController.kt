@@ -125,7 +125,7 @@ class TerminalSessionController private constructor(
         if (closed.get() || data.isEmpty() || data.size > TerminalLimits.MAX_INPUT_CHUNK_BYTES) return false
         val copy = data.copyOf()
         val accepted = pendingInput.trySend(copy).isSuccess
-        if (accepted) outputCapture.recordAcceptedInput(copy) else copy.fill(0)
+        if (!accepted) copy.fill(0)
         return accepted
     }
 
@@ -186,6 +186,9 @@ class TerminalSessionController private constructor(
             try {
                 for (data in pendingInput) {
                     try {
+                        // Only the writer owns this buffer after enqueue. Start capture before
+                        // a fast PTY can respond and before the writer wipes the input bytes.
+                        outputCapture.recordAcceptedInput(data)
                         TerminalPasteRules.writeInChunks(data.size) { offset, length ->
                             backend.write(data, offset, length)
                         }

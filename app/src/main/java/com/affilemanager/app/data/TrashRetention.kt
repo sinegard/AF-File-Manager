@@ -1,5 +1,6 @@
 package com.affilemanager.app.data
 
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -28,7 +29,7 @@ class TrashRetentionSettings(context: Context) {
     }.getOrDefault(TrashRetentionPeriod.NEVER)
 
     fun save(period: TrashRetentionPeriod) {
-        check(preferences.edit().putString(KEY_PERIOD, period.name).commit()) {
+        check(preferences.commitChanges { putString(KEY_PERIOD, period.name) }) {
             "Šiukšliadėžės saugojimo laikotarpio išsaugoti nepavyko"
         }
     }

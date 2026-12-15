@@ -15,7 +15,7 @@ class AppearanceWallpaperTest {
     @Test fun importHonorsOrientationIsPrivateAndFailedOrCancelledImportLeavesNoDebris() {
         check(android.os.Build.MODEL.contains("sdk"))
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
-        val root = File(app.cacheDir, "wallpaper-test-${UUID.randomUUID()}").apply { mkdir() }
+        val root = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "wallpaper-test-${UUID.randomUUID()}").apply { mkdir() }
         val repository = AppearanceRepository(app)
         val before = repository.settings.value
         var imported = 0L

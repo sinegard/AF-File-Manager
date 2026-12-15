@@ -86,7 +86,7 @@ class MutationRegressionTest {
 
     @Test fun copyingOntoTheSourceCannotDeleteIt() = runBlocking {
         val source = temporary.newFile("self.txt").apply { writeText("kept") }
-        assertTrue(runCatching { LocalFileOperator().copyOrMove(listOf(source.path), source.parent, true,
+        assertTrue(runCatching { LocalFileOperator().copyOrMove(listOf(source.path), requireNotNull(source.parent), true,
             ConflictPolicy.REPLACE, OperationContext.background()) }.isFailure)
         assertEquals("kept", source.readText())
     }

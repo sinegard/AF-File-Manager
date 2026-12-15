@@ -18,6 +18,7 @@ public final class ReleaseShareIndexVerifier {
     private static final String START = "com.affilemanager.app.action.START_LAN_TRANSFER";
     // These are synthetic, emulator-only credentials, not a saved user connection.
     private static final String PASSWORD = "12345678";
+    private static javax.net.ssl.SSLSocketFactory groupSockets;
 
     public static boolean verify(Instrumentation test) throws Exception {
         if (!android.os.Build.MODEL.toLowerCase(Locale.ROOT).contains("sdk"))
@@ -33,9 +34,18 @@ public final class ReleaseShareIndexVerifier {
         if (!root.mkdir()) throw new AssertionError("Owned shared fixture directory unavailable");
         try {
             int port = freePort(address);
+            start(test, root, address, port, "WEB", false);
+            interruptedUpload(address, port, login(address, port), root);
+            stop(test);
+            awaitStopped(address, port);
+            port = freePort(address);
+            Intent open = new Intent(Intent.ACTION_MAIN).setClassName(context, "com.affilemanager.app.MainActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            test.runOnMainSync(() -> context.startActivity(open));
             start(test, root, address, port, "WEB", true);
-            String first = login(address, port), second = login(address, port);
-            interruptedUpload(address, port, first, root);
+            String origin = "https://" + address.getHostAddress() + ":" + port;
+            groupSockets = OwnedReceiver.sockets(origin);
+            String first = OwnedReceiver.login(test, origin), second = OwnedReceiver.login(test, origin);
             String firstPeer = pairing(address, 23001, "NativeFirst");
             String secondPeer = pairing(address, 23002, "NativeSecond");
             expect(request(address, port, "POST", "/nearby/group/join", first, firstPeer.getBytes(StandardCharsets.UTF_8), ""), 200);
@@ -60,8 +70,9 @@ public final class ReleaseShareIndexVerifier {
             } while (SystemClock.elapsedRealtime() < deadline);
             expect(revoked, 403);
             String denied = request(address, port, "POST", "/upload?name=blocked.txt", second, new byte[]{1}, "");
-            expect(denied, 403);
-            check(denied.contains("X-AF-Group-State: removed") && !new File(root, "blocked.txt").exists(), "Revoked upload denial");
+            expect(denied, 401);
+            check(revoked.contains("X-AF-Group-State: removed") && !new File(root, "blocked.txt").exists(), "Revoked upload denial");
+            groupSockets = null;
             stop(test);
             awaitStopped(address, port);
 
@@ -122,6 +133,7 @@ public final class ReleaseShareIndexVerifier {
             check(!new File(root, "unauthorized.txt").exists(), "Unauthenticated write denial");
             return true;
         } finally {
+            groupSockets = null;
             stop(test);
             File[] children = root.listFiles();
             if (children == null || children.length > 32) throw new AssertionError("Unexpected fixture contents");
@@ -161,12 +173,15 @@ public final class ReleaseShareIndexVerifier {
             .putExtra("root", root.getAbsolutePath()).putExtra("port", port).putExtra("protocol", protocol)
             .putExtra("username", "af").putExtra("password", PASSWORD).putExtra("duration_minutes", 15)
             .putExtra("bind_address", address.getHostAddress()).putExtra("group_mode", group)
+            .putExtra("phone_receiver", group)
             .putExtra("receiver_name", "NativeOrganizer").putExtra("group_name", "NativeFixtureGroup");
         test.runOnMainSync(() -> context.startForegroundService(intent));
         long deadline = SystemClock.elapsedRealtime() + 10000;
         do {
-            try (Socket ignored = new Socket(address, port)) { return; }
-            catch (IOException notReady) { SystemClock.sleep(50); }
+            try (Socket ignored = new Socket(address, port)) {
+                if (group) OwnedReceiver.code("https://" + address.getHostAddress() + ":" + port);
+                return;
+            } catch (IOException | IllegalStateException notReady) { SystemClock.sleep(50); }
         } while (SystemClock.elapsedRealtime() < deadline);
         throw new AssertionError("Native receiving service did not start");
     }
@@ -185,7 +200,11 @@ public final class ReleaseShareIndexVerifier {
         throw new AssertionError("Previous native receiving session did not stop");
     }
     private static String pairing(InetAddress address, int port, String name) {
-        return "af-file-manager://receive?host=" + address.getHostAddress() + "&port=" + (port <= 65535 ? port : 23001) + "&code=23456789&name=" + name;
+        // Directory-only peer: a canonical SHA-256 pin is required even if we never dial it.
+        String pin = android.util.Base64.encodeToString(new byte[32],
+            android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+        return "af-file-manager://receive-tls?host=" + address.getHostAddress() + "&port=" + port
+            + "&code=23456789." + pin + "&name=" + name;
     }
     private static String destination(InetAddress address, int port, String name) {
         return "Destination: http://" + address.getHostAddress() + ":" + port + "/" + name + "\r\n";
@@ -197,7 +216,7 @@ public final class ReleaseShareIndexVerifier {
         throw new AssertionError("No native session cookie");
     }
     private static String request(InetAddress address, int port, String method, String path, String cookie, byte[] body, String headers) throws Exception {
-        try (Socket socket = new Socket()) {
+        try (Socket socket = groupSockets != null ? groupSockets.createSocket() : new Socket()) {
             socket.connect(new InetSocketAddress(address, port), 5000); socket.setSoTimeout(45000);
             String head = method + " " + path + " HTTP/1.1\r\nHost: " + address.getHostAddress() + ":" + port + "\r\n" +
                 "Connection: close\r\nContent-Length: " + body.length + "\r\n" + headers + (cookie == null ? "" : "Cookie: " + cookie + "\r\n") + "\r\n";

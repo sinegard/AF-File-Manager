@@ -78,7 +78,7 @@ class MediaEditWorkflowAndroidTest {
             withContext(Dispatchers.Main) { assertTrue(model.acceptMediaExport(result)) }
             val imported = withTimeout(10_000) { model.fileEditState.filter { it.exportOnly && !it.modifying && it.session?.workingRevision?.sha256 != session.workingRevision.sha256 }.first() }
             assertEquals("audio/mp4", imported.session!!.mimeType)
-            assertEquals("prepared.2026.m4a", imported.session!!.displayName)
+            assertEquals("prepared.2026.m4a", imported.session.displayName)
             withTimeout(10_000) { while (result.file.exists()) delay(20) }
             pending = null
             withContext(Dispatchers.Main) { model.saveFileEdit(false) }

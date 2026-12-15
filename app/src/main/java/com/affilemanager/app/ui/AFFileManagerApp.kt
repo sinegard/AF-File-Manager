@@ -1,9 +1,9 @@
 package com.affilemanager.app.ui
 
+import androidx.core.net.toUri
 import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
@@ -398,7 +398,7 @@ fun AFFileManagerApp(
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                     val intent = Intent(
                                         Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                        Uri.parse("package:${context.packageName}"),
+                                        "package:${context.packageName}".toUri(),
                                     )
                                     context.startActivity(intent)
                                 } else {
@@ -412,7 +412,7 @@ fun AFFileManagerApp(
                                 val initial = com.affilemanager.app.data.RemovableStorageAccess.initialTree(root.id)
                                 if (root.requiresDocumentAccess && initial != null) {
                                     pendingRemovableVolume = root.id
-                                    removableAccessLauncher.launch(Uri.parse(initial))
+                                    removableAccessLauncher.launch(initial.toUri())
                                 }
                             },
                             onOpenSystemFiles = { systemFilesLauncher.launch(arrayOf("*/*")) },
@@ -570,6 +570,7 @@ fun AFFileManagerApp(
         onToggleAlt = viewModel::toggleTerminalAlt,
     )
 
+    com.affilemanager.app.ui.editor.DocumentRecoveryPrompt(unlocked, fileEditState.saving)
     val operationResult = operationResults.firstOrNull().takeIf { unlocked }
     operationResult?.let { result ->
         OperationResultDialog(result, onClose = { viewModel.dismissOperationResult(result.id) })

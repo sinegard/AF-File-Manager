@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">Hovoření</string>
-    <string name="language_description">Jinak se okno obnoví.</string>
-    <string name="language_english">Angličtina</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">Otevřete “%1$s” s</string>
     <string name="edit_with_chooser_title">Edit “%1$s” s</string>
     <string name="share_file_chooser_title">Sdílení souboru</string>
@@ -12,11 +8,11 @@
     <string name="lan_transfer_channel_name">Přenos souborů místní sítě</string>
     <string name="lan_transfer_channel_description">Ukázané pouze při spuštění přenosu souboru LAN</string>
     <string name="lan_transfer_starting_title">přenos AF File Manager LAN</string>
-    <string name="lan_transfer_starting_text">Začínající server...</string>
+    <string name="lan_transfer_starting_text">Začínající server…</string>
     <string name="lan_transfer_running_title">AF File Manager LAN přenos běží</string>
     <string name="nearby_transfer_channel_name">Přímo telefonní převod</string>
     <string name="nearby_transfer_notification_title">AF File Manager telefonní přenos</string>
-    <string name="nearby_transfer_starting_text">Připravuji přepravu...</string>
+    <string name="nearby_transfer_starting_text">Připravuji přepravu…</string>
     <string name="terminal_channel_name">Aktivní terminál</string>
     <string name="terminal_channel_description">Drží otevřený telefon nebo serverový terminál v pozadí</string>
     <string name="terminal_notification_title">Terminál AF File Manager</string>

@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">ภาษา</string>
-    <string name="language_description">ภาษาอินเตอร์เฟอชต์แอพ น้ําตาลกระจกจะฟรีเฟชหลังจากการเปลี่ยนแปลง</string>
-    <string name="language_english">ภาษาอังกฤษ</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">เปิด “%1$s” ด้วย</string>
     <string name="edit_with_chooser_title">ปรับแต่ง “%1$s” ด้วย</string>
     <string name="share_file_chooser_title">แบ่งไฟล์</string>
@@ -12,11 +8,11 @@
     <string name="lan_transfer_channel_name">การโอนไฟล์ในเครือข่ายท้องถิ่น</string>
     <string name="lan_transfer_channel_description">แสดงเพียงระหว่างการดําเนินการโอนไฟล์ LAN</string>
     <string name="lan_transfer_starting_title">การถ่ายทอด AF File Manager LAN</string>
-    <string name="lan_transfer_starting_text">เริ่มเซอร์เวอร์...</string>
+    <string name="lan_transfer_starting_text">เริ่มเซอร์เวอร์…</string>
     <string name="lan_transfer_running_title">การโอน AF File Manager LAN กําลังดําเนินการ</string>
     <string name="nearby_transfer_channel_name">โทรศัพท์โอนใกล้</string>
     <string name="nearby_transfer_notification_title">AF File Manager โทรคมนาคม</string>
-    <string name="nearby_transfer_starting_text">เตรียมโอน...</string>
+    <string name="nearby_transfer_starting_text">เตรียมโอน…</string>
     <string name="terminal_channel_name">ปลายทางไฟฟ้าที่ทํางาน</string>
     <string name="terminal_channel_description">ทําให้โทรศัพท์หรือเครื่องใช้งานเปิดเปิดในพื้นฐาน</string>
     <string name="terminal_notification_title">AF File Manager ทิมินัล</string>

@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.preview
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -63,7 +64,7 @@ internal sealed interface PreviewSource {
     }
 
     data class Content(val entry: ContentFileEntry) : PreviewSource {
-        private val parsedUri = Uri.parse(entry.uri)
+        private val parsedUri = entry.uri.toUri()
         override val key: String = "content|${entry.uri}|${entry.sizeBytes ?: -1}"
         override val name: String = entry.name
         override val kind: EntryKind = entry.kind

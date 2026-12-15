@@ -1,7 +1,7 @@
 package com.affilemanager.app.ui.preview
 
+import androidx.core.net.toUri
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -87,7 +87,7 @@ internal fun SplitApkPreview(file: File, onExtract: () -> Unit) {
         onInstall = {
             runCatching {
                 if (!context.packageManager.canRequestPackageInstalls()) {
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
                 } else {
                     context.startActivity(Intent(context, SplitApkInstallActivity::class.java)
                         .putExtra("archive", file.path).putStringArrayListExtra("parts", ArrayList(chosen)))

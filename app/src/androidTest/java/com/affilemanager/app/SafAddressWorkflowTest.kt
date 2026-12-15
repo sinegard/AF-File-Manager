@@ -39,7 +39,7 @@ class SafAddressWorkflowTest {
                     selected = uri
                     if (uri != null) vm.addSafLocation(uri, "AF provider test")
                 }
-                launcher?.launch(initial)
+                launcher.launch(initial)
             }
             val use = waitForLabel(Pattern.compile("(?i)(use this folder|select|use folder)"), 10_000)
             assertNotNull("DocumentsUI did not offer folder selection", use)

@@ -1,6 +1,7 @@
 package com.affilemanager.app.data
 
 import android.content.Context
+import com.affilemanager.app.cleanup.TemporaryFileCandidate
 import com.affilemanager.app.core.FileSystemRules
 import com.affilemanager.app.model.EntryKind
 import com.affilemanager.app.model.FileEntry
@@ -100,7 +101,6 @@ class TrashRepository(
         private const val MAX_ROOT_ENTRIES_PER_PASS = 20_000
         private const val MAX_DIRECTORY_ENTRIES = 50_000
         private const val MAX_SCAN_ENTRIES = 200_000
-        private const val COPY_BUFFER = 256 * 1_024
         private const val MILLIS_PER_DAY = 24L * 60L * 60L * 1_000L
         private val processMutationMutex = Mutex()
     }
@@ -123,7 +123,12 @@ class TrashRepository(
 
     private val root: File by lazy {
         (configuredRoot ?: requireNotNull(context.getExternalFilesDir("trash")) { "Šiukšliadėžės vieta nepasiekiama" })
-            .apply { require(isDirectory || mkdirs()) { "Šiukšliadėžės vietos sukurti nepavyko" } }
+            .apply {
+                require(!Files.isSymbolicLink(toPath())) { "Simbolinė nuoroda nepalaikoma" }
+                require(isDirectory || mkdirs()) { "Šiukšliadėžės vietos sukurti nepavyko" }
+            }
+            // Resolve Android's app-directory alias once, before publishing any payload.
+            .canonicalFile
     }
 
     suspend fun list(): List<TrashItem> = withContext(Dispatchers.IO) {
@@ -177,11 +182,14 @@ class TrashRepository(
             }
     }
 
-    suspend fun moveToTrash(paths: List<String>, operation: OperationContext): TrashMoveResult = withContext(Dispatchers.IO) {
+    suspend fun moveToTrash(
+        paths: List<String>,
+        operation: OperationContext,
+        reviewedTemporaryFiles: Map<String, TemporaryFileCandidate> = emptyMap(),
+    ): TrashMoveResult = withContext(Dispatchers.IO) {
         mutationMutex.withLock {
             require(paths.isNotEmpty()) { "Nepasirinkta failų" }
             val requested = paths.asSequence()
-                .map(String::trim)
                 .filter(String::isNotEmpty)
                 .distinct()
                 .take(MAX_TRASH_ITEMS + 1)
@@ -192,7 +200,7 @@ class TrashRepository(
             val failures = mutableListOf<String>()
             val canonicalSources = requested.mapNotNull { path ->
                 try {
-                    FileSystemRules.nonSymbolicSource(File(path))
+                    FileSystemRules.nonSymbolicSource(File(path)).also { reviewedTemporaryFiles[path]?.requireUnchanged(it) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Throwable) {
@@ -200,7 +208,7 @@ class TrashRepository(
                     null
                 }
             }
-            val sources = compactSourceRoots(canonicalSources)
+            val sources = FileSystemRules.compactSourceRoots(canonicalSources)
             val scans = linkedMapOf<File, Pair<Int, Long>>()
             var totalItems = 0
             var totalBytes = 0L
@@ -229,7 +237,7 @@ class TrashRepository(
                 scans.forEach { (source, sourceScan) ->
                     operation.checkpoint()
                     try {
-                        movePreparedSource(source, sourceScan, operation)
+                        movePreparedSource(source, sourceScan, operation, reviewedTemporaryFiles[source.absolutePath])
                         operation.progress(itemDelta = sourceScan.first, byteDelta = sourceScan.second, currentName = source.name)
                         movedItems += 1
                     } catch (cancelled: CancellationException) {
@@ -254,11 +262,13 @@ class TrashRepository(
         source: File,
         sourceScan: Pair<Int, Long>,
         operation: OperationContext,
+        reviewed: TemporaryFileCandidate?,
     ) {
         val id = UUID.randomUUID().toString()
         val stored = File(root, "$id.payload")
         val partial = File(root, "$id.partial")
         val sourceWasDirectory = source.isDirectory
+        reviewed?.requireUnchanged(source)
         val movedByRename = source.renameTo(stored)
 
         if (movedByRename) {
@@ -272,10 +282,10 @@ class TrashRepository(
             return
         }
 
+        val transfer = TrashTreeTransfer(operation, sourceScan.first, sourceScan.second)
         try {
-            copyTree(source, partial, operation, 0)
-            val copied = scan(partial)
-            require(copied == sourceScan) { "Šiukšlinės kopija nepatikrinta" }
+            transfer.copy(source, partial)
+            reviewed?.requireUnchanged(source)
             require(partial.renameTo(stored)) { "Nepavyko užbaigti šiukšlinės kopijos" }
         } catch (error: Throwable) {
             cleanupQuietly(partial)
@@ -291,18 +301,8 @@ class TrashRepository(
         }
         // Keep the verified Trash copy and its metadata if source cleanup fails.
         // That is visible and recoverable instead of becoming an orphaned payload.
-        deleteTree(source, source, 0, budget = EntryBudget(MAX_SCAN_ENTRIES))
-    }
-
-    private fun compactSourceRoots(sources: List<File>): List<File> {
-        val ordered = sources.distinctBy(File::getPath)
-            .sortedWith(compareBy<File>({ it.toPath().nameCount }, { it.path }))
-        val accepted = ArrayList<File>(ordered.size)
-        ordered.forEach { candidate ->
-            val candidatePath = candidate.toPath().normalize()
-            if (accepted.none { parent -> candidatePath.startsWith(parent.toPath().normalize()) }) accepted += candidate
-        }
-        return accepted
+        reviewed?.requireUnchanged(source)
+        try { transfer.removeCopied(stored) } finally { onCacheMutation(listOf(source)) }
     }
 
     private fun failureMessage(error: Throwable): String =
@@ -316,9 +316,38 @@ class TrashRepository(
                 val stored = File(item.storedPath)
                 require(stored.exists()) { "Šiukšlinės turinys neberastas" }
                 val requested = File(item.originalPath)
-                requested.parentFile?.mkdirs()
-                val target = if (requested.exists()) FileSystemRules.keepBothTarget(requested) else requested
-                require(stored.renameTo(target)) { "Atkurti nepavyko" }
+                val parent = requireNotNull(requested.parentFile) { "Atkurti nepavyko" }
+                // The original was recorded canonically. Never restore through a replaced parent link.
+                require(parent.absoluteFile == parent.canonicalFile) { "Simbolinė nuoroda nepalaikoma" }
+                require(parent.isDirectory || parent.mkdirs()) { "Atkurti nepavyko" }
+                var target = FileSystemRules.keepBothTarget(requested)
+                require(!Files.isSymbolicLink(stored.toPath())) { "Simbolinė nuoroda nepalaikoma" }
+                // Files.move without REPLACE_EXISTING protects a name that appeared after
+                // keepBothTarget. Only use the fast path on a known shared filesystem.
+                val sameVolume = runCatching {
+                    Files.getFileStore(stored.toPath()) == Files.getFileStore(parent.toPath())
+                }.getOrDefault(false)
+                if (sameVolume) {
+                    Files.move(stored.toPath(), target.toPath())
+                } else {
+                    val scan = scan(stored)
+                    require(scan.second == item.sizeBytes && stored.isDirectory == item.directory) { "Atkurti nepavyko" }
+                    val transfer = TrashTreeTransfer(OperationContext.background(), scan.first, scan.second)
+                    val workspace = Files.createTempDirectory(parent.toPath(), ".af-restore-").toFile()
+                    val stage = File(workspace, "payload")
+                    try {
+                        transfer.copy(stored, stage)
+                        require(parent.toPath().toRealPath() == parent.toPath()) { "Simbolinė nuoroda nepalaikoma" }
+                        target = FileSystemRules.keepBothTarget(requested)
+                        Files.move(stage.toPath(), target.toPath())
+                        transfer.removeCopied(target)
+                    } finally {
+                        if (parent.absoluteFile == parent.canonicalFile && !Files.isSymbolicLink(workspace.toPath())) {
+                            if (stage.exists()) cleanupQuietly(stage)
+                            workspace.delete()
+                        }
+                    }
+                }
                 check(metadata.delete() || !metadata.exists()) { "Nepavyko pašalinti metaduomenų" }
                 onMutation(listOf(stored, target))
                 target.absolutePath
@@ -536,29 +565,6 @@ class TrashRepository(
             sizeBytes = json.getLong("sizeBytes"),
             directory = json.getBoolean("directory"),
         )
-    }
-
-    private suspend fun copyTree(source: File, target: File, operation: OperationContext, depth: Int) {
-        require(depth <= 64) { "Per gilus aplankų medis" }
-        operation.checkpoint()
-        require(!Files.isSymbolicLink(source.toPath())) { "Simbolinė nuoroda nepalaikoma" }
-        if (source.isDirectory) {
-            require(target.mkdir()) { "Nepavyko sukurti laikino aplanko" }
-            source.listFiles()?.forEach { copyTree(it, File(target, it.name), operation, depth + 1) }
-                ?: throw SecurityException("Aplankas neperskaitomas")
-        } else {
-            source.inputStream().use { input ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(COPY_BUFFER)
-                    while (true) {
-                        operation.checkpoint()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                    }
-                }
-            }
-        }
     }
 
     private suspend fun deleteTree(

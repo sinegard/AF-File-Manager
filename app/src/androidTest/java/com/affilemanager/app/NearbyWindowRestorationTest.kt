@@ -101,7 +101,7 @@ class NearbyWindowRestorationTest {
         val details = automation.serviceInfo
         details.flags = details.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         automation.serviceInfo = details
-        val invite = NearbyGroupInvite(NearbyPairing.create("192.168.1.10", 30010, "test-code", "Test device"), "Test group")
+        val invite = NearbyGroupInvite(NearbyPairing.create("192.168.1.10", 30010, "test-code." + "A".repeat(43), "Test device"), "Test group")
         try {
             compose.runOnUiThread { vm.setSection(AppSection.SHARE) }
             compose.onNodeWithTag("nearby_main_send").performScrollTo().performClick()

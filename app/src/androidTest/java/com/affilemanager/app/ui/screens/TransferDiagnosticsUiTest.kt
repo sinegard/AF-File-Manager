@@ -45,7 +45,7 @@ class TransferDiagnosticsUiTest {
             runBlocking { TransferDiagnostics.setEnabled(app, false); TransferDiagnostics.clear(app) }
             compose.setContent {
                 val configuration = Configuration(LocalConfiguration.current).apply {
-                    setLocales(LocaleList(Locale(locale.value))); screenWidthDp = 360; screenHeightDp = 780
+                    setLocales(LocaleList(Locale.forLanguageTag(locale.value))); screenWidthDp = 360; screenHeightDp = 780
                 }
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalConfiguration provides configuration,

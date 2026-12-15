@@ -1,5 +1,7 @@
 package com.affilemanager.app.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import com.affilemanager.app.ui.components.BrowserAction
 import com.affilemanager.app.ui.components.BrowserActionIconButton
 import com.affilemanager.app.ui.components.BrowserActionMenuItem
@@ -1480,7 +1482,7 @@ internal fun FileList(
     val listState = key(scrollKey) {
         rememberLazyListState()
     }
-    var handledTopRequest by remember(scrollKey) { mutableStateOf(state.scrollToTopRequest) }
+    var handledTopRequest by remember(scrollKey) { mutableLongStateOf(state.scrollToTopRequest) }
     LaunchedEffect(scrollKey, state.scrollToTopRequest) {
         if (state.scrollToTopRequest != handledTopRequest) {
             handledTopRequest = state.scrollToTopRequest
@@ -1645,7 +1647,7 @@ internal fun FileGrid(
     val gridState = key(scrollKey) {
         rememberLazyGridState()
     }
-    var handledTopRequest by remember(scrollKey) { mutableStateOf(state.scrollToTopRequest) }
+    var handledTopRequest by remember(scrollKey) { mutableLongStateOf(state.scrollToTopRequest) }
     LaunchedEffect(scrollKey, state.scrollToTopRequest) {
         if (state.scrollToTopRequest != handledTopRequest) {
             handledTopRequest = state.scrollToTopRequest
@@ -2007,7 +2009,7 @@ private fun TagDialog(
     var typedTags by remember(paths) { mutableStateOf("") }
     var rating by remember(paths) { mutableStateOf<Int?>(null) }
     val colors = remember { listOf(0xff1976d2, 0xff2e7d32, 0xffed6c02, 0xff9c27b0, 0xffc62828).map(Long::toInt) }
-    var selectedColor by remember(paths) { mutableStateOf(colors.first()) }
+    var selectedColor by remember(paths) { mutableIntStateOf(colors.first()) }
     val parsedTags = remember(typedTags, selectedTags) {
         selectedTags + typedTags.split(',', '\n').map(String::trim).filter(String::isNotEmpty)
     }
@@ -2373,7 +2375,7 @@ private fun ArchiveDialog(
     var name by remember(initialName) { mutableStateOf(initialName) }
     var format by remember { mutableStateOf(ArchiveFormat.ZIP) }
     var password by remember { mutableStateOf("") }
-    var compressionLevel by remember { mutableStateOf(ArchiveCompressionRules.DEFAULT_LEVEL) }
+    var compressionLevel by remember { mutableIntStateOf(ArchiveCompressionRules.DEFAULT_LEVEL) }
     var maximumSizeMib by remember { mutableStateOf("") }
     val adjustableCompression = format == ArchiveFormat.ZIP || format == ArchiveFormat.TAR_GZ
     val maximumBytes = if (adjustableCompression) {

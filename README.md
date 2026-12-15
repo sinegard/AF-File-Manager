@@ -50,7 +50,7 @@ If you choose to install or use the app, you do so at your own risk and remain r
 
 ## Build
 
-Requirements: JDK 21, Android SDK 36, and Android NDK `27.3.13750724`. Building the bundled Quick Tunnel component also requires Go 1.26.
+Requirements: JDK 21, Android SDK Platform 37 (`platforms;android-37.0`), and Android NDK `27.3.13750724`. Building the bundled Quick Tunnel component also requires Go 1.26.
 
 ```powershell
 $env:JAVA_HOME = 'path-to-jdk-21'

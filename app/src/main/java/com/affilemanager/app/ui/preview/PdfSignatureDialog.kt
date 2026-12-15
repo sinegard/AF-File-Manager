@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.preview
 
+import androidx.compose.runtime.mutableIntStateOf
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -110,7 +111,7 @@ internal fun PdfSignatureDialog(
     val context = LocalContext.current
     var step by remember(source.key) { mutableStateOf(PdfSignatureStep.DRAW) }
     var drawing by remember(source.key) { mutableStateOf(SignatureDrawing(emptyList())) }
-    var pageIndex by remember(source.key) { mutableStateOf(0) }
+    var pageIndex by remember(source.key) { mutableIntStateOf(0) }
     var pageInput by remember(source.key) { mutableStateOf("1") }
     var placement by remember(source.key) { mutableStateOf<PdfSignaturePlacement?>(null) }
     var submitted by remember(source.key) { mutableStateOf(false) }

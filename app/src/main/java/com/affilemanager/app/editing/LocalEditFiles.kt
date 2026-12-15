@@ -82,7 +82,7 @@ internal object AndroidLocalEditFiles : LocalEditFiles {
             var failure: Throwable?=null
             fun attempt(action:()->Unit) {
                 try { action() } catch(error:Throwable) {
-                    if(failure==null)failure=error else failure!!.addSuppressed(error)
+                    if(failure==null)failure=error else failure.addSuppressed(error)
                 }
             }
             attempt { discardOwned(file,fd) }

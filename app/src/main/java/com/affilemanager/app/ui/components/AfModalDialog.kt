@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.components
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -57,8 +60,8 @@ fun AfModalDialog(
     title: String,
     icon: ImageVector,
     onDismissRequest: () -> Unit,
-    onClose: () -> Unit = onDismissRequest,
     modifier: Modifier = Modifier,
+    onClose: () -> Unit = onDismissRequest,
     subtitle: String? = null,
     translateTitle: Boolean = true,
     showFooter: Boolean = true,
@@ -74,13 +77,20 @@ fun AfModalDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = fitsSystemWindows),
     ) {
-        // Keep the dialog window fitted to its surface so Android can still dismiss
-        // an outside tap; a full-screen wrapper consumes that tap as dialog content.
+        // As in AfAlertDialog, pre-R must not remeasure a wrap-content window
+        // from the insets produced by its own last resize.
+        val legacyWindow = android.os.Build.VERSION.SDK_INT < 30
         BoxWithConstraints(
-            modifier = Modifier.then(if (fitsSystemWindows) Modifier else Modifier.systemBarsPadding())
+            modifier = (if (legacyWindow) Modifier.fillMaxSize() else Modifier)
+                .then(if (fitsSystemWindows) Modifier else Modifier.systemBarsPadding())
                 .imePadding().semantics { testTagsAsResourceId = true },
             contentAlignment = Alignment.Center,
         ) {
+            if (legacyWindow) {
+                Box(Modifier.matchParentSize().pointerInput(onDismissRequest) {
+                    detectTapGestures { onDismissRequest() }
+                })
+            }
             val maximumDialogHeight = maxHeight * 0.92f
             val density = LocalDensity.current
             val localeKey = LocalConfiguration.current.locales.toLanguageTags()

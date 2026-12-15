@@ -1,5 +1,7 @@
 package com.affilemanager.app.transfer
 
+import com.affilemanager.app.core.StorageSpace
+
 import com.affilemanager.app.core.FileSystemRules
 import com.affilemanager.app.ui.localization.AppLanguageManager
 import com.affilemanager.app.ui.localization.UiTranslator
@@ -38,6 +40,7 @@ data class LanServerSession(
     val anonymous: Boolean = false,
 ) {
     val url: String get() = "$scheme://$address:$port/"
+    override fun toString(): String = "LanServerSession(scheme=$scheme, readOnly=$readOnly)"
 }
 
 data class LanUploadProgress(
@@ -100,7 +103,10 @@ class LanHttpServer(
     approvalNowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : TemporaryLanServer {
     private data class Banners(val legacy: ByteArray?, val high: ByteArray?)
-    init { require(groupBannerHigh == null || groupBanner != null) }
+    init {
+        require(groupBannerHigh == null || groupBanner != null)
+        require(!groupMode || requireSenderApproval)
+    }
     @Volatile private var banners = Banners(groupBanner?.also { NearbyGroupBanner.validate(it) }?.copyOf(),
         groupBannerHigh?.also { NearbyGroupBanner.validate(it, true) }?.copyOf())
     private fun bannerRevision() = (banners.high ?: banners.legacy)?.let { bytes -> java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -123,6 +129,9 @@ class LanHttpServer(
     private val groupDirectory = NearbyGroupDirectory(nowMillis)
     private data class GroupSession(val host: String, @Volatile var peer: NearbyPairing? = null)
     private val groupSessions = java.util.concurrent.ConcurrentHashMap<String, GroupSession>()
+    // Revocation frees the slot immediately. Keep only a bounded, non-authorizing
+    // removal notice so the former member can stop polling instead of reconnecting.
+    private val removedSessions = linkedMapOf<String, String>()
     private val senderApproval: NearbySenderApproval? = if (requireSenderApproval) NearbySenderApproval(
         if (groupMode) NearbyGroupDirectory.MAX_MEMBERS - 1 else 1, approvalNowMillis, { publishSenderRequests() },
     ) else null
@@ -142,7 +151,11 @@ class LanHttpServer(
         val active = session ?: return false
         val removed = groupDirectory.remove(pairing)
         if (removed) {
-            groupSessions.entries.filter { senderApproval != null && it.value.peer == pairing }.forEach {
+            groupSessions.entries.filter { it.value.peer == pairing }.forEach {
+                synchronized(removedSessions) {
+                    removedSessions[it.key] = it.value.host
+                    if (removedSessions.size > 32) removedSessions.remove(removedSessions.keys.first())
+                }
                 senderApproval?.revoke(it.key)
                 groupSessions.remove(it.key)
             }
@@ -206,17 +219,25 @@ class LanHttpServer(
         require(bindAddress is Inet4Address && (bindAddress.isSiteLocalAddress || bindAddress.isLoopbackAddress)) {
             "Serveris gali klausytis tik privačiame IPv4 tinkle"
         }
-        val socket = ServerSocket().apply {
+        val secret = validateRequestedSecret(requestedCode) ?: randomCode()
+        val address = bindAddress.hostAddress ?: error("Tinklo adresas nepasiekiamas")
+        val secure = if (requireSenderApproval) NearbyTls.listen(address, secret) else null
+        val socket = (secure?.socket ?: ServerSocket()).apply {
             reuseAddress = false
             soTimeout = 1_000
-            bind(InetSocketAddress(bindAddress, validateRequestedPort(requestedPort)), MAX_QUEUED_REQUESTS)
+            try {
+                bind(InetSocketAddress(bindAddress, validateRequestedPort(requestedPort)), MAX_QUEUED_REQUESTS)
+            } catch (failure: Exception) {
+                close()
+                throw failure
+            }
         }
         serverSocket = socket
-        val code = validateRequestedSecret(requestedCode) ?: randomCode()
         val created = LanServerSession(
-            address = bindAddress.hostAddress ?: error("Tinklo adresas nepasiekiamas"),
+            address = address,
             port = socket.localPort,
-            code = code,
+            code = secure?.code ?: secret,
+            scheme = if (secure != null) "https" else "http",
             expiresAtMillis = LanSessionDuration.expiresAt(nowMillis(), normalizedDurationMinutes),
             rootName = receiveStorage?.label ?: root.name.ifBlank { "Pasirinktas katalogas" },
             readOnly = readOnly,
@@ -242,6 +263,7 @@ class LanHttpServer(
         clients.forEach { runCatching { it.close() } }
         clients.clear()
         groupSessions.clear()
+        synchronized(removedSessions) { removedSessions.clear() }
         session = null
         onStopped(t(reason).take(200))
     }
@@ -293,6 +315,7 @@ class LanHttpServer(
         val output: BufferedOutputStream
         try {
             // stop() can close an accepted client before its queued worker runs.
+            if (socket is javax.net.ssl.SSLSocket) socket.startHandshake()
             input = BufferedInputStream(socket.getInputStream(), NearbyTransferTuning.IO_BUFFER_BYTES)
             output = BufferedOutputStream(socket.getOutputStream(), 64 * 1_024)
         } catch (error: java.io.IOException) {
@@ -346,6 +369,13 @@ class LanHttpServer(
             return
         }
 
+        // The separately enabled browser share must not double as an old phone receiver.
+        if (!requireSenderApproval && (request.path.startsWith("/nearby/") ||
+                "x-af-sender-approval" in request.headers || "x-af-approval-request" in request.headers ||
+                request.headers["user-agent"] == "AF-File-Manager/Nearby")) {
+            writeText(output, 403, t("Užklausa atmesta"), "text/plain; charset=utf-8")
+            return
+        }
         if (request.path == "/login" && request.method == "POST") {
             handleLogin(request, input, output, active, remoteAddress)
             return
@@ -360,6 +390,12 @@ class LanHttpServer(
             } else writeApproval(output, active, requireNotNull(senderApproval).poll(ticket, remoteAddress))
             return
         }
+        if (groupMode && request.path.startsWith("/nearby/group/") &&
+            requestToken(request)?.let { synchronized(removedSessions) { removedSessions[it] == remoteAddress } } == true) {
+            writeText(output, 403, t("Organizatorius pašalino šį telefoną iš grupės"),
+                "text/plain; charset=utf-8", listOf("X-AF-Group-State: removed"))
+            return
+        }
         if (!isAuthenticated(request, remoteAddress)) {
             writeText(output, 401, loginPage(active), "text/html; charset=utf-8")
             return
@@ -371,6 +407,8 @@ class LanHttpServer(
             return
         }
         val boundPeer = requestToken(request)?.let { groupSessions[it]?.peer }
+        val senderName = boundPeer?.receiverName
+            ?: requestToken(request)?.let { senderApproval?.approvedName(it, remoteAddress) }
         if (groupMode && boundPeer != null && groupDirectory.isRemoved(boundPeer) &&
             request.path !in setOf("/nearby/group/leave", "/nearby/disconnect")) {
             writeText(output, 403, t("Organizatorius pašalino šį telefoną iš grupės"),
@@ -504,14 +542,15 @@ class LanHttpServer(
                 val message = NearbyChatController.validate(
                     readExactly(input, request.contentLength.toInt()).toString(StandardCharsets.UTF_8),
                 )
-                onNearbyNamedMessage(sender?.receiverName, message)
+                onNearbyNamedMessage(senderName ?: sender?.receiverName, message)
                 writeText(output, 200, "OK", "text/plain; charset=utf-8")
             }
             request.method == "POST" && request.path == "/nearby/manifest" && readOnly ->
                 writeText(output, 403, t("Ši sesija leidžia tik skaityti"), "text/plain; charset=utf-8")
             request.method == "POST" && request.path == "/nearby/manifest" -> {
                 require(request.contentLength in 1..NearbyTransferManifest.MAX_BYTES.toLong()) { "Siuntimo rinkinio kelių aprašas per didelis" }
-                nearbyFiles.announce(NearbyTransferManifest.decode(readExactly(input, request.contentLength.toInt())), request.headers["x-af-batch-id"])
+                nearbyFiles.announce(NearbyTransferManifest.decode(readExactly(input, request.contentLength.toInt())),
+                    request.headers["x-af-batch-id"], senderName)
                 publishNearbyFiles()
                 writeText(output, 200, "OK", "text/plain; charset=utf-8")
             }
@@ -544,7 +583,7 @@ class LanHttpServer(
                 val fileIndex = request.query["fileIndex"]?.toIntOrNull() ?: 1
                 uploadClients[socket] = NearbyUploadKey(request.headers["x-af-batch-id"], fileIndex)
                 if (boundPeer != null) uploadPeers[socket] = boundPeer
-                try { upload(request, input, output, boundPeer, ::releasePayloadSlot) } finally {
+                try { upload(request, input, output, boundPeer, senderName, ::releasePayloadSlot) } finally {
                     releasePayloadSlot()
                     uploadClients.remove(socket)
                     uploadPeers.remove(socket)
@@ -591,7 +630,7 @@ class LanHttpServer(
     }
 
     private fun handleLogin(request: Request, input: BufferedInputStream, output: BufferedOutputStream, active: LanServerSession, remoteAddress: String) {
-        if ((!requireSenderApproval && !groupMode && codeConsumed.get()) || authFailures.get() >= MAX_AUTH_FAILURES) {
+        if ((!requireSenderApproval && codeConsumed.get()) || authFailures.get() >= MAX_AUTH_FAILURES) {
             writeText(output, 403, t("Kodas nebegalioja. Sustabdykite ir paleiskite naują sesiją."), "text/plain; charset=utf-8")
             return
         }
@@ -619,15 +658,11 @@ class LanHttpServer(
                 form["client"].orEmpty(), form["name"].orEmpty()))
             return
         }
-        if (!groupMode && !codeConsumed.compareAndSet(false, true)) {
+        if (!codeConsumed.compareAndSet(false, true)) {
             writeText(output, 403, t("Kodas nebegalioja. Sustabdykite ir paleiskite naują sesiją."), "text/plain; charset=utf-8")
             return
         }
-        val token = if (groupMode) synchronized(groupSessions) {
-            require(groupSessions.size < 128) { "Grupė pilna" }
-            randomToken(24).also { groupSessions[it] = GroupSession(remoteAddress) }
-        } else cookieToken
-        writeAcceptedLogin(output, active, token)
+        writeAcceptedLogin(output, active, cookieToken)
     }
 
     private fun writeApproval(output: BufferedOutputStream, active: LanServerSession, reply: NearbySenderApproval.Reply) {
@@ -654,7 +689,8 @@ class LanHttpServer(
             200,
             page,
             "text/html; charset=utf-8",
-            extraHeaders = listOf("Set-Cookie: af_session=$token; HttpOnly; SameSite=Strict; Path=/",
+            extraHeaders = listOf("Set-Cookie: af_session=$token; HttpOnly; SameSite=Strict; Path=/" +
+                if (requireSenderApproval) "; Secure" else "",
                 "X-AF-Session-Expires: ${active.expiresAtMillis}", "X-AF-Queue-Version: 1", "X-AF-Concurrent-Uploads: $concurrentUploads",
                 "${NearbyTransferCapacity.HEADER}: ${NearbySourcePreparer.MAX_FILES}"),
         )
@@ -739,6 +775,7 @@ class LanHttpServer(
     }
 
     private fun upload(request: Request, input: BufferedInputStream, output: BufferedOutputStream, boundPeer: NearbyPairing?,
+        senderName: String?,
         onPayloadFinished: () -> Unit,
     ) {
         val length = request.contentLength
@@ -760,7 +797,7 @@ class LanHttpServer(
             // Diagnostics must never change the outcome of a file operation.
             runCatching { onDiagnostic(TransferDiagnosticEvent(
                 TransferRole.RECEIVE, phase, batchId, fileIndex, received, length,
-                failure = failure, errno = errno, freeBytes = if (documentUpload != null) -1 else diagnosticRoot.usableSpace,
+                failure = failure, errno = errno, freeBytes = if (documentUpload != null) -1 else StorageSpace.available(diagnosticRoot) ?: -1L,
                 storage = if (diagnosticRoot == root) storageKind else TransferStorage.UNKNOWN,
             )) }
         }
@@ -807,6 +844,7 @@ class LanHttpServer(
                 lastPublishedBytes = received
                 val row = TransferFileProgress(
                     relativePath = relativePath, sizeBytes = length, transferredBytes = received,
+                senderName = senderName,
                     status = when {
                         completed -> TransferFileStatus.COMPLETED
                         failure != null -> TransferFileStatus.FAILED
@@ -891,7 +929,7 @@ class LanHttpServer(
                     phase = TransferPhase.SYNC
                     diagnostic()
                     bufferedFileOutput.flush()
-                    if (documentUpload != null) documentUpload!!.sync() else (fileOutput as FileOutputStream).fd.sync()
+                    if (documentUpload != null) documentUpload.sync() else (fileOutput as FileOutputStream).fd.sync()
                 } finally {
                     buffer.fill(0)
                 }
@@ -909,7 +947,7 @@ class LanHttpServer(
                 check(boundPeer == null || !groupDirectory.isRemoved(boundPeer)) { "Organizatorius pašalino šį telefoną iš grupės" }
             }
             if (documentUpload != null) {
-                publishedDocument = documentUpload!!.commit(length, checkpoint)
+                publishedDocument = documentUpload.commit(length, checkpoint)
             } else receivedFileCommitter.commitWithCopyDiagnostics(requireNotNull(staging), requireNotNull(target), length, checkpoint = checkpoint, onFallback = { failure ->
                 diagnostic(TransferFailure.classify(failure, phase), systemErrorNumber(failure))
                 phase = TransferPhase.COMMIT_COPY
@@ -950,9 +988,9 @@ class LanHttpServer(
             if (!committed && validated) {
                 // Update the status even if the UI notification callback was the failure.
                 runCatching {
-                    if (progress != null) progress?.invoke(false, category)
+                    if (progress != null) progress(false, category)
                     else validatedPath?.let { path ->
-                        val row = TransferFileProgress(path, length, received, TransferFileStatus.FAILED, failure = category)
+                        val row = TransferFileProgress(path, length, received, TransferFileStatus.FAILED, failure = category, senderName = senderName)
                         if (nearbyFiles.hasManifest()) {
                             nearbyFiles.record(fileIndex, row, batchId)
                             publishNearbyFiles(force = false)
@@ -995,7 +1033,7 @@ class LanHttpServer(
     private fun isAuthenticated(request: Request, remoteAddress: String): Boolean {
         val token = requestToken(request) ?: return false
         if (requireSenderApproval) return senderApproval?.authenticated(token, remoteAddress) == true
-        return if (groupMode) groupSessions[token]?.host == remoteAddress else token == cookieToken
+        return token == cookieToken
     }
 
     private fun bindGroupPeer(request: Request, peer: NearbyPairing) {

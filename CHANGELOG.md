@@ -2,6 +2,18 @@
 
 This file records the user-visible changes in AF File Manager releases.
 
+## [0.52.0] - 2026-12-15
+
+- Update AF on both phones before sending files. Direct transfers and group messages now use encrypted connections. Scan a new QR code to pair. The receiving phone still asks before accepting a sender.
+- Transfer history skips empty sessions and keeps up to 30,000 chat messages. Tap the initials to choose a photo that stays on your phone. Groups use their shared picture.
+- Group transfers show who sent each file or message. Selected files and contacts are easier to tell apart, and you can now select more than 1,000 contacts across pages.
+- Sync checks both versions before replacing a file. Repeating **Keep both** no longer creates extra copies of the same two versions.
+- AF checks the working copy before saving to another app and keeps the original for recovery if the provider fails. Moving folders to and from Trash across drives now verifies each file before removing its source.
+- Cancelling a transfer no longer cancels the next selection. Background services now stop when Android reports a time limit.
+- AF cleans up its own abandoned transfer and export copies the next time it starts. Active jobs, unsaved edits and files shared with other apps are left alone.
+- **Analyze → Device cleanup → Temporary files** lists old download fragments, temporary files and known metadata or thumbnail caches. Review the list before moving anything to Trash. Files that changed since the scan are skipped.
+- Files moved to Trash from another local volume can now be restored there. If the original name is taken, AF keeps both files.
+
 ## [0.51.0] - 2026-12-07
 
 - Open SFTP folders in separate tabs, on the same server or on different servers. Use **+** for the current folder or **Connect** in the tab menu for another saved server.

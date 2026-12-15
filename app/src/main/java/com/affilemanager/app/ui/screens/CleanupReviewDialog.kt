@@ -66,6 +66,7 @@ import com.affilemanager.app.model.DirectoryContentUsage
 import com.affilemanager.app.model.DirectoryContentsUsage
 import com.affilemanager.app.model.FileEntry
 import com.affilemanager.app.cleanup.OldMediaRules
+import com.affilemanager.app.cleanup.TemporaryFileKind
 import com.affilemanager.app.model.SimilarImageGroup
 import com.affilemanager.app.model.StorageAnalysis
 import com.affilemanager.app.ui.localization.LText
@@ -82,6 +83,7 @@ private const val MAX_CLEANUP_FOLDER_CACHE = 8
 private const val MAX_SMART_DUPLICATE_SELECTION = 10_000
 
 internal enum class CleanupCategory {
+    TEMPORARY_FILES,
     TYPE_USAGE,
     LARGEST_FOLDERS,
     LARGE,
@@ -147,6 +149,7 @@ internal fun CleanupReviewDialog(
     onLoadFolder: suspend (String) -> Result<DirectoryContentsUsage>,
     onOpenFile: (FileEntry) -> Unit,
     onDismiss: () -> Unit,
+    onOpenTrash: (() -> Unit)? = null,
 ) {
     var category by remember(initialCategory) { mutableStateOf(initialCategory) }
     var selected by remember(analysis) { mutableStateOf(emptySet<String>()) }
@@ -253,15 +256,18 @@ internal fun CleanupReviewDialog(
                             )
                         }
                     }
-                    if (currentFolderPath == null && category == CleanupCategory.EMPTY_FOLDERS) {
-                        val emptyFolderPaths = categoryCandidates.mapTo(linkedSetOf(), CleanupCandidate::path)
-                        val allSelected = emptyFolderPaths.isNotEmpty() && emptyFolderPaths.all(selected::contains)
+                    if (currentFolderPath == null && (category == CleanupCategory.EMPTY_FOLDERS || category == CleanupCategory.TEMPORARY_FILES)) {
+                        val categoryPaths = categoryCandidates.mapTo(linkedSetOf(), CleanupCandidate::path)
+                        val allSelected = categoryPaths.isNotEmpty() && categoryPaths.all(selected::contains)
                         IconButton(
                             onClick = {
-                                selected = if (allSelected) selected - emptyFolderPaths else selected + emptyFolderPaths
+                                selected = if (allSelected) selected - categoryPaths else
+                                    selected.filterNot { parent -> knownCandidates[parent]?.directory == true &&
+                                        categoryPaths.any { cleanupPathContains(parent, it) } }.toSet() + categoryPaths
                             },
-                            enabled = emptyFolderPaths.isNotEmpty(),
-                            modifier = Modifier.testTag("cleanup_select_all_empty_folders"),
+                            enabled = categoryPaths.isNotEmpty(),
+                            modifier = Modifier.testTag(if (category == CleanupCategory.TEMPORARY_FILES)
+                                "cleanup_select_all_temporary" else "cleanup_select_all_empty_folders"),
                         ) {
                             Icon(
                                 Icons.Rounded.SelectAll,
@@ -313,7 +319,13 @@ internal fun CleanupReviewDialog(
                     Card(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             LText("Pažymėta: ${selected.size}", fontWeight = FontWeight.SemiBold)
-                            LText("Galima atlaisvinti: ${FileSystemRules.humanBytes(selectedBytes)}", style = MaterialTheme.typography.bodySmall)
+                            if (category == CleanupCategory.TEMPORARY_FILES) {
+                                Text("${uiText("Dydis")}: ${FileSystemRules.humanBytes(selectedBytes)}", style = MaterialTheme.typography.bodySmall)
+                                LText("Nekeisti bent 7 dienas", style = MaterialTheme.typography.bodySmall)
+                                if (analysis.truncated || analysis.temporaryFilesTruncated) {
+                                    LText("Rezultatas sutrumpintas pasiekus saugos ribą", style = MaterialTheme.typography.bodySmall)
+                                }
+                            } else LText("Galima atlaisvinti: ${FileSystemRules.humanBytes(selectedBytes)}", style = MaterialTheme.typography.bodySmall)
                             LText("Pasirinkti elementai bus perkelti į atkuriamą AF File Manager šiukšlinę.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -455,7 +467,9 @@ internal fun CleanupReviewDialog(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(onClick = { selected = emptySet() }, enabled = selected.isNotEmpty()) { LText("Atžymėti visus") }
+                        if (category == CleanupCategory.TEMPORARY_FILES && selected.isEmpty() && onOpenTrash != null) {
+                            TextButton(onClick = onOpenTrash, modifier = Modifier.testTag("cleanup_open_trash")) { LText("Šiukšlinė") }
+                        } else TextButton(onClick = { selected = emptySet() }, enabled = selected.isNotEmpty()) { LText("Atžymėti visus") }
                         Button(
                             onClick = { confirmTrash = true },
                             enabled = selected.isNotEmpty(),
@@ -604,6 +618,14 @@ private fun cleanupCandidates(
     similarImages: List<SimilarImageGroup>,
     analysisRootPaths: List<String>,
 ): List<CleanupCandidate> = when (category) {
+    CleanupCategory.TEMPORARY_FILES -> analysis.temporaryFiles.map { candidate ->
+        candidate.entry.toCleanupCandidate(groupLabel = when (candidate.kind) {
+            TemporaryFileKind.INCOMPLETE_DOWNLOAD -> "Nebaigtas atsisiuntimas"
+            TemporaryFileKind.TEMPORARY -> "Laikini failai"
+            TemporaryFileKind.DESKTOP_METADATA -> "Metaduomenys"
+            TemporaryFileKind.THUMBNAIL_CACHE -> "Failų miniatiūros"
+        })
+    }
     CleanupCategory.TYPE_USAGE -> emptyList()
     CleanupCategory.LARGEST_FOLDERS -> analysis.largestDirectories
         .filterNot { usage -> analysisRootPaths.any { root -> cleanupPathKey(usage.path) == cleanupPathKey(root) } }
@@ -749,6 +771,7 @@ private fun cleanupPathContains(parent: String, candidate: String): Boolean {
 }
 
 private fun cleanupCategoryLabel(category: CleanupCategory): String = when (category) {
+    CleanupCategory.TEMPORARY_FILES -> "Laikini failai"
     CleanupCategory.TYPE_USAGE -> "Failų tipų pasiskirstymas"
     CleanupCategory.LARGEST_FOLDERS -> "Didžiausi aplankai"
     CleanupCategory.LARGE -> "Didžiausi failai"
@@ -761,6 +784,7 @@ private fun cleanupCategoryLabel(category: CleanupCategory): String = when (cate
 }
 
 private fun cleanupCategoryIcon(category: CleanupCategory): ImageVector = when (category) {
+    CleanupCategory.TEMPORARY_FILES -> Icons.Rounded.DeleteSweep
     CleanupCategory.TYPE_USAGE -> Icons.AutoMirrored.Rounded.InsertDriveFile
     CleanupCategory.LARGEST_FOLDERS -> Icons.Rounded.Folder
     CleanupCategory.LARGE -> Icons.AutoMirrored.Rounded.InsertDriveFile

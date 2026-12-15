@@ -34,6 +34,7 @@ class SyncWorker(appContext: Context, parameters: WorkerParameters) : CoroutineW
                 remote,
                 schedule.mode,
                 schedule.conflictPolicy,
+                maxNetworkBytes = MAX_BACKGROUND_TRANSFER_BYTES,
             )
             require(preview.actions.none { it.type == SyncActionType.CONFLICT }) { "Rasta konfliktų; reikia rankinės peržiūros" }
             val actions = preview.actions.count { it.type != SyncActionType.SKIP }

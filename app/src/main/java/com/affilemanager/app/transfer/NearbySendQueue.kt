@@ -177,6 +177,7 @@ internal class NearbySendQueue(private val onChanged: (NearbyTransferState) -> U
 
     @Synchronized fun rollback(id: String) { batches.remove(id); changed() }
     @Synchronized fun hasPending(): Boolean = batches.values.any { !it.state.status.finished() }
+    @Synchronized fun pendingIds(): List<String> = batches.values.filterNot { it.state.status.finished() }.map { it.id }
     @Synchronized fun clearFinished() { if (!hasPending()) { batches.clear(); activeId = null; changed() } }
 
     private fun changed() {

@@ -41,7 +41,8 @@ class ReceivedFileCommitter internal constructor(
         onCopyPhase: (TransferPhase) -> Unit,
     ) {
         require(expectedBytes >= 0 && staging != target)
-        require(staging.parentFile.canonicalFile == target.parentFile.canonicalFile)
+        val directory = requireNotNull(staging.parentFile).canonicalFile
+        require(directory == requireNotNull(target.parentFile).canonicalFile)
         checkpoint()
         requireCompleteStage(staging, expectedBytes)
         try {

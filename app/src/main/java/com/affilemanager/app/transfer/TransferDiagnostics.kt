@@ -1,5 +1,6 @@
 package com.affilemanager.app.transfer
 
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import android.os.Build
 import android.os.Environment
@@ -29,7 +30,7 @@ internal object TransferDiagnostics {
 
     suspend fun setEnabled(context: Context, selected: Boolean) = withContext(Dispatchers.IO) {
         initialize(context)
-        check(context.getSharedPreferences("transfer_diagnostics", Context.MODE_PRIVATE).edit().putBoolean("enabled", selected).commit())
+        check(context.getSharedPreferences("transfer_diagnostics", Context.MODE_PRIVATE).commitChanges { putBoolean("enabled", selected) })
         synchronized(this@TransferDiagnostics) {
             journal?.enabled = selected
             mutableEnabled.value = selected

@@ -32,9 +32,9 @@ class NearbyBidirectionalTransferTest {
         }
         try {
             NearbyTransferController.connection.clear()
-            LanHttpServer(first, address, requestedCode = "12345678").use { a ->
-                LanHttpServer(second, address, requestedCode = "87654321", onNearbyPeer = { peer, _ -> returnedPeer.set(peer) }).use { b ->
-                    val sa = a.start(); val sb = b.start()
+            LanHttpServer(first, address, requireSenderApproval = true, requestedCode = "12345678").use { a ->
+                LanHttpServer(second, address, requireSenderApproval = true, requestedCode = "87654321", onNearbyPeer = { peer, _ -> returnedPeer.set(peer) }).use { b ->
+                    val sa = a.startApprovedFixture(); val sb = b.startApprovedFixture()
                     val pa = NearbyPairing.create(sa.address, sa.port, sa.code, "A")
                     val pb = NearbyPairing.create(sb.address, sb.port, sb.code, "B")
                     send(pb, input, pa)

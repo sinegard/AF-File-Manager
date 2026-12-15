@@ -86,6 +86,7 @@ import com.affilemanager.app.model.DuplicateGroup
 import com.affilemanager.app.model.FileEntry
 import com.affilemanager.app.model.SearchFilters
 import com.affilemanager.app.model.StorageAnalysis
+import com.affilemanager.app.ui.CleanupReviewTarget
 import com.affilemanager.app.model.StorageRoot
 import com.affilemanager.app.model.StorageRootKind
 import com.affilemanager.app.ui.MainViewModel
@@ -168,11 +169,12 @@ fun AnalyzeScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
     var cleanupCategory by remember { mutableStateOf(CleanupCategory.LARGE) }
 
     LaunchedEffect(cleanupRequested, analysisState.analysis, analysisState.running, analysisState.error) {
-        if (cleanupRequested && analysisState.analysis != null && !analysisState.running) {
-            cleanupCategory = CleanupCategory.LARGE
+        if (cleanupRequested != null && analysisState.analysis != null && !analysisState.running && !analysisState.cancelled) {
+            cleanupCategory = if (cleanupRequested == CleanupReviewTarget.TEMPORARY_FILES)
+                CleanupCategory.TEMPORARY_FILES else CleanupCategory.LARGE
             showCleanupReview = true
             viewModel.consumeCleanupRequest()
-        } else if (cleanupRequested && analysisState.error != null && !analysisState.running) {
+        } else if (cleanupRequested != null && (analysisState.error != null || analysisState.cancelled) && !analysisState.running) {
             viewModel.consumeCleanupRequest()
         }
     }
@@ -657,6 +659,22 @@ fun AnalyzeScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
             }
             item {
                 AnalysisOverviewCard(
+                    title = "Laikini failai",
+                    testTag = "analysis_overview_temporary",
+                    count = analysis.temporaryFiles.size,
+                    icon = Icons.Rounded.CleaningServices,
+                    onViewAll = { cleanupCategory = CleanupCategory.TEMPORARY_FILES; showCleanupReview = true },
+                ) {
+                    LText("Nekeisti bent 7 dienas", style = MaterialTheme.typography.bodySmall)
+                    if (analysis.temporaryFilesTruncated) LText("Rezultatas sutrumpintas pasiekus saugos ribą")
+                    analysis.temporaryFiles.take(2).forEach { candidate ->
+                        val entry = candidate.entry
+                        ResultRow(entry, onOpen = { viewModel.open(entry) }, onReveal = { viewModel.revealSearchResult(entry) })
+                    }
+                }
+            }
+            item {
+                AnalysisOverviewCard(
                     title = "Failų tipų pasiskirstymas",
                     testTag = "analysis_overview_types",
                     count = analysis.typeUsage.size,
@@ -970,6 +988,7 @@ fun AnalyzeScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
                 onLoadFolder = viewModel::loadCleanupFolder,
                 onOpenFile = viewModel::open,
                 onDismiss = { showCleanupReview = false },
+                onOpenTrash = { showCleanupReview = false; viewModel.openTrashBrowser() },
             )
         }
     }
@@ -982,6 +1001,7 @@ fun AnalyzeScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
         onOpenAppSettings = viewModel::openApplicationSettings,
         onUninstall = viewModel::requestApplicationUninstall,
         onForceStop = viewModel::forceStopApplication,
+        onReviewTemporaryFiles = viewModel::openTemporaryCleanup,
     )
 }
 

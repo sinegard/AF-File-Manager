@@ -1,5 +1,6 @@
 package com.affilemanager.app.security
 
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +17,7 @@ class AppLockRepository(private val context: Context) {
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
     fun setEnabled(enabled: Boolean) {
-        check(preferences.edit().putBoolean(KEY_ENABLED, enabled).commit()) { "Užrakto nustatymo įrašyti nepavyko" }
+        check(preferences.commitChanges { putBoolean(KEY_ENABLED, enabled) }) { "Užrakto nustatymo įrašyti nepavyko" }
         _enabled.value = enabled
         if (enabled) com.affilemanager.app.widgets.AfWidgetProvider.hideLockedContent(context)
         else com.affilemanager.app.widgets.AfWidgetProvider.refresh(context)

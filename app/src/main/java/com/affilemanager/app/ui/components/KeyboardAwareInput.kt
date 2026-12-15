@@ -18,12 +18,12 @@ import androidx.compose.ui.platform.LocalDensity
 /** Re-request the whole input after a dialog's IME resize changes its scroll parents. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun rememberKeyboardAwareInput(): Modifier {
+internal fun Modifier.keyboardAwareInput(): Modifier {
     val requester = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     LaunchedEffect(focused, if (focused) imeBottom else 0) {
         if (focused && imeBottom > 0) requester.bringIntoView()
     }
-    return Modifier.bringIntoViewRequester(requester).onFocusChanged { focused = it.hasFocus }
+    return bringIntoViewRequester(requester).onFocusChanged { focused = it.hasFocus }
 }

@@ -40,7 +40,7 @@ class NearbyGroupQrUiTest {
         val address = java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).take(32)
             .flatMap { java.util.Collections.list(it.inetAddresses).take(16) }
             .first { it is java.net.Inet4Address && it.isSiteLocalAddress && !it.isLoopbackAddress }
-        val pairing = NearbyPairing.create(requireNotNull(address.hostAddress), 23456, "01234567", "Fixture phone")
+        val pairing = NearbyPairing.create(requireNotNull(address.hostAddress), 23456, "01234567." + "A".repeat(43), "Fixture phone")
         val invite = NearbyGroupInvite(pairing, "Fixture group")
         val capture = File(app.cacheDir, "group-qr-${System.nanoTime()}.png")
         try {

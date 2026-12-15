@@ -25,7 +25,7 @@ class GlobalAppearanceUiTest {
         val before = model.appearanceSettings.value
         val beforeLeftPath = model.leftPanel.value.path
         val beforePanel = model.activePanel.value
-        val source = File(context.cacheDir, "global-appearance-${System.nanoTime()}.png")
+        val source = File(java.io.File(context.cacheDir, "shares").apply { mkdirs() }, "global-appearance-${System.nanoTime()}.png")
         val folder = File(context.cacheDir, "appearance-browser-${System.nanoTime()}").apply { mkdirs(); resolve("test.txt").writeText("fixture") }
         val wallpaperColor = 0xff2156ae.toInt()
         val backgroundColor = 0xff462054.toInt()

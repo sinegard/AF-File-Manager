@@ -1,4 +1,6 @@
 package com.affilemanager.app.ui.screens
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.core.net.toUri
 import androidx.compose.material.icons.rounded.Add
 import com.affilemanager.app.ui.components.AfActionRow
 
@@ -53,6 +55,7 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -116,6 +119,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.affilemanager.app.ui.components.passwordKeyboardOptions
@@ -286,9 +290,6 @@ internal fun NearbyPhoneTransferCard(
     lanState: LanTransferState,
     incomingShare: IncomingShareUiState? = null,
     onIncomingShareConsumed: (Long) -> Unit = {},
-    onChooseReceiveDirectory: () -> Unit = {},
-    receivePathHistory: List<String> = emptyList(),
-    onReceivePathChange: (String) -> Unit = {},
     receiverAvatarUri: String = "",
     onReceiverAvatarChange: (String) -> Unit = {},
     receiverName: String,
@@ -308,7 +309,6 @@ internal fun NearbyPhoneTransferCard(
     val groupState by NearbyGroupController.state.collectAsStateWithLifecycle()
     var previousPairingFeedbackState by remember { mutableStateOf(groupState) }
     val chatState by NearbyChatController.state.collectAsStateWithLifecycle()
-    val historySessions by NearbyTransferHistoryController.state.collectAsStateWithLifecycle()
     val historyError by NearbyTransferHistoryController.error.collectAsStateWithLifecycle()
     val chatSendError = uiText("Žinutės išsiųsti nepavyko")
     // Only window visibility is saved. Pairing codes/cookies stay process-local.
@@ -376,7 +376,7 @@ internal fun NearbyPhoneTransferCard(
                     } else LText("Tiesiogiai tame pačiame privačiame Wi-Fi arba telefono prieigos taško tinkle.", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            LText("Perdavimas nėra šifruojamas. Naudokite tik savo telefono prieigos tašką arba patikimą privatų Wi-Fi tinklą.",
+            Text(com.affilemanager.app.transfer.NearbyTls.PROTOCOL_LABEL,
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val groupLabel = if (groupState.status in setOf(NearbyGroupStatus.HOSTING, NearbyGroupStatus.JOINED))
                 "Grupė (${groupState.members.size})" else "Grupė"
@@ -414,9 +414,8 @@ internal fun NearbyPhoneTransferCard(
         connectedPairing = groupTarget ?: groupRecipients.firstOrNull() ?: peer, groupRecipients = groupRecipients)
     if (showReceiver) NearbyReceiveDialog(receiveDirectory, lanState, receiverName, onReceiverNameChange,
         durationMinutes = durationMinutes, onDurationMinutesChange = onDurationMinutesChange,
-        receivePathHistory = receivePathHistory, onReceivePathChange = onReceivePathChange,
         receiverAvatarUri = receiverAvatarUri, onReceiverAvatarChange = onReceiverAvatarChange,
-        onChooseDirectory = { showReceiver = false; onChooseReceiveDirectory() }, onDismiss = { showReceiver = false },
+        onDismiss = { showReceiver = false },
         onOpenDetails = { showReceiver = false; showDetails = true }, viewModel = viewModel)
     if (showDetails) NearbyTransferDetails(
         files = allFiles, transferredBytes = allFiles.sumOf { it.transferredBytes }, totalBytes = allFiles.sumOf { it.sizeBytes },
@@ -472,7 +471,7 @@ internal fun NearbyPhoneTransferCard(
         }) else null,
     )
     if (showHistory) NearbyTransferHistoryDialog(
-        sessions = historySessions,
+        sessions = null,
         error = historyError,
         onDismiss = { showHistory = false },
         onClear = NearbyTransferHistoryController::clear,
@@ -718,7 +717,7 @@ private fun NearbyGroupDialog(
         password = ""
     }
 
-    val wifiPermissions = remember { WifiDirectController.permissionsForSdk(Build.VERSION.SDK_INT) }
+    val wifiPermissions = remember { WifiDirectController.requiredPermissions() }
     var permissionAction by remember { mutableStateOf("") }
     val wifiPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         if (WifiDirectController.hasPermission(context)) {
@@ -1044,11 +1043,8 @@ private fun NearbyReceiveDialog(
     onReceiverNameChange: (String) -> Unit,
     durationMinutes: Int,
     onDurationMinutesChange: (Int) -> Unit,
-    receivePathHistory: List<String>,
-    onReceivePathChange: (String) -> Unit,
     receiverAvatarUri: String,
     onReceiverAvatarChange: (String) -> Unit,
-    onChooseDirectory: () -> Unit,
     onDismiss: () -> Unit,
     onOpenDetails: () -> Unit,
     viewModel: MainViewModel,
@@ -1073,7 +1069,7 @@ private fun NearbyReceiveDialog(
         }.onFailure { failure -> error = nearbyFriendlyError(failure, "Paveikslėlio atidaryti nepavyko") }
     }
     val wifiDirectState by WifiDirectController.state.collectAsStateWithLifecycle()
-    val wifiDirectPermissions = remember { WifiDirectController.permissionsForSdk(Build.VERSION.SDK_INT) }
+    val wifiDirectPermissions = remember { WifiDirectController.requiredPermissions() }
     var wifiDirectPermissionGranted by remember {
         mutableStateOf(WifiDirectController.hasPermission(context))
     }
@@ -1322,19 +1318,19 @@ internal fun NearbySendDialog(
     var storageScope by remember { mutableStateOf(com.affilemanager.app.data.CategoryStorageScope.ALL) }
     var categoryView by remember { mutableStateOf(com.affilemanager.app.data.CategoryViewMode.FILES) }
     var contactsMode by remember { mutableStateOf(false) }
-    var selectedContacts by remember { mutableStateOf<Map<String, NearbyContact>>(emptyMap()) }
+    val selectedContacts = remember { androidx.compose.runtime.mutableStateMapOf<String, NearbyContact>() }
     var contactsPermissionGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
     var contactsPermissionDenied by remember { mutableStateOf(false) }
-    var contactRetryToken by remember { mutableStateOf(0) }
+    var contactRetryToken by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
-    var refreshToken by remember { mutableStateOf(0) }
+    var refreshToken by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var sortMode by remember { mutableStateOf(SortMode.NAME) }
     var sortDirection by remember { mutableStateOf(SortDirection.ASCENDING) }
     var contacts by remember(query, sortDirection) { mutableStateOf<List<NearbyContact>>(emptyList()) }
-    var contactPageIndex by remember(query, sortDirection) { mutableStateOf(0) }
+    var contactPageIndex by remember(query, sortDirection) { mutableIntStateOf(0) }
     var contactOffsets by remember(query, sortDirection) { mutableStateOf(listOf(0)) }
     var contactNextOffset by remember(query, sortDirection, contactPageIndex) { mutableStateOf<Int?>(null) }
     val contactListState = rememberLazyListState()
@@ -1346,13 +1342,13 @@ internal fun NearbySendDialog(
     var showSystemApps by remember { mutableStateOf(false) }
     var pickerPreview by remember { mutableStateOf<FileEntry?>(null) }
     var infoTarget by remember { mutableStateOf<FileEntry?>(null) }
-    var pageOffset by remember(category, query, sortMode, sortDirection, refreshToken, storageScope, categoryView, showSystemApps) { mutableStateOf(0) }
+    var pageOffset by remember(category, query, sortMode, sortDirection, refreshToken, storageScope, categoryView, showSystemApps) { mutableIntStateOf(0) }
     var nextOffset by remember(category, query, sortMode, sortDirection, refreshToken, storageScope, categoryView, showSystemApps, pageOffset) { mutableStateOf<Int?>(null) }
     // Refresh revalidates this page without blanking its already available rows.
     // A different category/query/order/page still starts with a distinct list.
     var entries by remember(category, query, sortMode, sortDirection, storageScope, categoryView, showSystemApps, pageOffset) { mutableStateOf<List<FileEntry>>(emptyList()) }
     var pageLoading by remember { mutableStateOf(false) }
-    var retryToken by remember { mutableStateOf(0) }
+    var retryToken by remember { mutableIntStateOf(0) }
     // The transfer basket belongs to this dialog, not to its currently visible category or order.
     var selectedEntries by remember { mutableStateOf<Map<String, FileEntry>>(emptyMap()) }
     val selectedPaths = selectedEntries.keys
@@ -1430,7 +1426,7 @@ internal fun NearbySendDialog(
         if (granted) showNearbyDiscovery = true
         else error = "Artimų įrenginių leidimas nesuteiktas. Galite nuskaityti QR kodą arba įklijuoti susiejimo kodą."
     }
-    val wifiDirectPermissions = remember { WifiDirectController.permissionsForSdk(Build.VERSION.SDK_INT) }
+    val wifiDirectPermissions = remember { WifiDirectController.requiredPermissions() }
     val wifiDirectPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         val granted = WifiDirectController.hasPermission(context)
         if (granted) showWifiDirectDiscovery = true
@@ -1612,8 +1608,8 @@ internal fun NearbySendDialog(
                             error = null
                             val result = when {
                                 contactsMode && selectedContacts.isNotEmpty() ->
-                                    viewModel.prepareNearbyTransferContacts(selectedContacts.values)
-                                selectedEntries.isNotEmpty() -> viewModel.prepareNearbyTransferEntries(selectedEntries.values)
+                                    viewModel.prepareNearbyTransferContacts(selectedContacts.values.toList())
+                                !contactsMode && selectedEntries.isNotEmpty() -> viewModel.prepareNearbyTransferEntries(selectedEntries.values)
                                 else -> Result.success(PreparedNearbyTransfer.empty())
                             }
                             result.fold(
@@ -1771,13 +1767,13 @@ internal fun NearbySendDialog(
                                 } else category != null && selectablePaths.isNotEmpty() && !pageLoading,
                                 onCheckedChange = {
                                     if (contactsMode) {
-                                        val updated = if (allVisibleContactsSelected) {
-                                            selectedContacts - visibleContactKeys
+                                        if (allVisibleContactsSelected) {
+                                            visibleContactKeys.forEach { selectedContacts.remove(it) }
+                                        } else if (selectedContacts.size + visibleContactKeys.count { it !in selectedContacts } <= NearbySourcePreparer.MAX_CONTACTS) {
+                                            selectedContacts.putAll(visibleContacts.associateBy(NearbyContact::lookupKey))
                                         } else {
-                                            selectedContacts + visibleContacts.associateBy(NearbyContact::lookupKey)
+                                            error = "Vienu kartu galima siųsti iki ${NearbySourcePreparer.MAX_CONTACTS} kontaktų"
                                         }
-                                        if (updated.size <= NearbySourcePreparer.MAX_CONTACTS) selectedContacts = updated
-                                        else error = "Vienu kartu galima siųsti iki ${NearbySourcePreparer.MAX_CONTACTS} kontaktų"
                                     } else {
                                         selectedEntries = NearbyPickerSelection.togglePage(selectedEntries, visibleEntries)
                                     }
@@ -1842,6 +1838,7 @@ internal fun NearbySendDialog(
                                 LText("Atitinkančių kontaktų nerasta", modifier = Modifier.align(Alignment.Center))
                             contactsMode -> LazyColumn(
                                 state = contactListState, modifier = Modifier.fillMaxSize().testTag("nearby_contacts"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 items(visibleContacts, key = NearbyContact::lookupKey) { contact ->
                                     NearbyContactRow(
@@ -1850,12 +1847,11 @@ internal fun NearbySendDialog(
                                         onToggle = {
                                             if (contact.lookupKey !in selectedContacts && selectedContacts.size >= NearbySourcePreparer.MAX_CONTACTS) {
                                                 error = "Vienu kartu galima siųsti iki ${NearbySourcePreparer.MAX_CONTACTS} kontaktų"
-                                            } else selectedContacts = if (contact.lookupKey in selectedContacts) {
-                                                selectedContacts - contact.lookupKey
-                                            } else selectedContacts + (contact.lookupKey to contact)
+                                            } else if (contact.lookupKey in selectedContacts) {
+                                                selectedContacts.remove(contact.lookupKey)
+                                            } else selectedContacts[contact.lookupKey] = contact
                                         },
                                     )
-                                    HorizontalDivider()
                                 }
                             }
                             category == null && !loading -> Column(
@@ -1870,34 +1866,33 @@ internal fun NearbySendDialog(
                             visibleEntries.isEmpty() && (loading || pageLoading) -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                             visibleEntries.isEmpty() && error != null -> Unit
                             visibleEntries.isEmpty() -> LText("Šioje kategorijoje atitinkančių failų nerasta", modifier = Modifier.align(Alignment.Center))
-                            else -> LazyColumn(state = pageListState, modifier = Modifier.fillMaxSize().testTag("nearby_page_entries")) {
+                            else -> LazyColumn(
+                                state = pageListState, modifier = Modifier.fillMaxSize().testTag("nearby_page_entries"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 itemsIndexed(visibleEntries, key = { _, entry -> entry.absolutePath }) { entryIndex, entry ->
                                     val selected = entry.absolutePath in selectedPaths
                                     var entryMenu by remember(entry.absolutePath) { mutableStateOf(false) }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().background(
-                                            if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                            RoundedCornerShape(12.dp),
-                                        ).testTag("nearby_entry_${entry.absolutePath}").combinedClickable(
-                                            onClick = {
-                                                if (entry.isDirectory) {
-                                                    storageStartPath = entry.absolutePath
-                                                    openStorage = true
-                                                } else if (!selected && selectedPaths.size >= NearbySourcePreparer.MAX_FILES) {
-                                                    error = "Vienu kartu galima siųsti iki ${NearbySourcePreparer.MAX_FILES} failų"
-                                                } else {
-                                                    selectedEntries = NearbyPickerSelection.toggle(selectedEntries, entry)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                if (!selected && selectedPaths.size >= NearbySourcePreparer.MAX_FILES) {
-                                                    error = "Vienu kartu galima siųsti iki ${NearbySourcePreparer.MAX_FILES} failų"
-                                                } else {
-                                                    selectedEntries = NearbyPickerSelection.toggle(selectedEntries, entry)
-                                                }
-                                            },
-                                        ).padding(horizontal = 4.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    NearbyChoiceRow(
+                                        selected = selected,
+                                        tag = "nearby_entry_${entry.absolutePath}",
+                                        onClick = {
+                                            if (entry.isDirectory) {
+                                                storageStartPath = entry.absolutePath
+                                                openStorage = true
+                                            } else if (!selected && selectedPaths.size >= NearbySourcePreparer.MAX_FILES) {
+                                                error = "Vienu kartu galima siųsti iki ${NearbySourcePreparer.MAX_FILES} failų"
+                                            } else {
+                                                selectedEntries = NearbyPickerSelection.toggle(selectedEntries, entry)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (!selected && selectedPaths.size >= NearbySourcePreparer.MAX_FILES) {
+                                                error = "Vienu kartu galima siųsti iki ${NearbySourcePreparer.MAX_FILES} failų"
+                                            } else {
+                                                selectedEntries = NearbyPickerSelection.toggle(selectedEntries, entry)
+                                            }
+                                        },
                                     ) {
                                         LocalFileVisual(entry, 46.dp, 46.dp, showThumbnails = true, modifier = Modifier.size(46.dp))
                                         Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
@@ -1932,7 +1927,6 @@ internal fun NearbySendDialog(
                                             }
                                         }
                                     }
-                                    HorizontalDivider()
                                 }
                             }
                         }
@@ -2285,10 +2279,11 @@ internal fun NearbyPrivateCodeDialog(device: com.affilemanager.app.transfer.Near
     var code by remember(device) { mutableStateOf("") }
     val pairing = remember(device, code) { runCatching { device.withPrivateCode(code) }.getOrNull() }
     AlertDialog(onDismissRequest = onDismiss, title = { LText("Prisijungti") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(device.groupName ?: device.receiverName, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${device.host}:${device.port}", style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(value = code, onValueChange = { code = it.take(LanTransferOptions.MAX_PASSWORD_LENGTH) }, singleLine = true,
+            OutlinedTextField(value = code, onValueChange = { code = it.take(com.affilemanager.app.transfer.NearbyTls.MAX_CODE_LENGTH) }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = passwordKeyboardOptions,
                 label = { LText("Prisijungimo kodas") }, modifier = Modifier.fillMaxWidth().testTag("nearby_private_code"))
         }
@@ -2315,20 +2310,41 @@ private fun NearbyCategoryChip(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun NearbyChoiceRow(
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) colors.tertiaryContainer else colors.surfaceContainerHighest,
+        contentColor = if (selected) colors.onTertiaryContainer else colors.onSurface,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag(tag).semantics { this.selected = selected }
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+@Composable
 internal fun NearbyContactRow(
     contact: NearbyContact,
     selected: Boolean,
     onToggle: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onToggle, onLongClick = onToggle)
-            .padding(horizontal = 4.dp, vertical = 7.dp)
-            .testTag("nearby_contact_${contact.lookupKey.hashCode()}"),
-        verticalAlignment = Alignment.CenterVertically,
+    NearbyChoiceRow(
+        selected = selected,
+        tag = "nearby_contact_${contact.lookupKey.hashCode()}",
+        onClick = onToggle,
+        onLongClick = onToggle,
     ) {
-        Checkbox(checked = selected, onCheckedChange = { onToggle() })
         val photo = contact.photoUri
         if (photo == null) {
             Box(modifier = Modifier.size(46.dp), contentAlignment = Alignment.Center) {
@@ -2358,6 +2374,7 @@ internal fun NearbyContactRow(
         } else {
             Text(contact.displayName, modifier = nameModifier, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (selected) Icon(Icons.Rounded.Check, contentDescription = null)
     }
 }
 
@@ -2385,8 +2402,8 @@ private fun nearbyFriendlyError(failure: Throwable, fallback: String): String = 
     else -> fallback
 }
 
-private fun decodeReceiverAvatar(context: Context, storedUri: String, maximumEdge: Int = 256): android.graphics.Bitmap? = runCatching {
-    val uri = android.net.Uri.parse(storedUri)
+internal fun decodeReceiverAvatar(context: Context, storedUri: String, maximumEdge: Int = 256): android.graphics.Bitmap? = runCatching {
+    val uri = storedUri.toUri()
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null

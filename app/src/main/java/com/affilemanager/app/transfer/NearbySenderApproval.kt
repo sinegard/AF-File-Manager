@@ -84,8 +84,10 @@ internal class NearbySenderApproval(
         onChanged(); return true
     }
 
-    @Synchronized fun authenticated(cookie: String, address: String): Boolean =
-        active && cookies[cookie]?.let { it.status == Status.APPROVED && it.view.address == address } == true
+    @Synchronized fun approvedName(cookie: String, address: String): String? =
+        cookies[cookie]?.takeIf { active && it.status == Status.APPROVED && it.view.address == address }?.view?.name
+
+    fun authenticated(cookie: String, address: String): Boolean = approvedName(cookie, address) != null
 
     @Synchronized fun revoke(cookie: String) { cookies[cookie]?.let(::remove); onChanged() }
     @Synchronized fun pending(): List<NearbySenderRequest> = entries.values.filter { it.status == Status.PENDING }.map { it.view }

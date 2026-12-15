@@ -1,5 +1,8 @@
 package com.affilemanager.app.pdfsigning
 
+import androidx.core.graphics.createBitmap
+import com.affilemanager.app.core.StorageSpace
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -86,7 +89,7 @@ class PdfVisualSignatureEngine(cacheDirectory: File) {
     }
 
     private fun renderSignature(drawing: SignatureDrawing): Bitmap {
-        val bitmap = Bitmap.createBitmap(
+        val bitmap = createBitmap(
             VisualSignatureRules.BITMAP_WIDTH,
             VisualSignatureRules.BITMAP_HEIGHT,
             Bitmap.Config.ARGB_8888,
@@ -142,8 +145,7 @@ class PdfVisualSignatureEngine(cacheDirectory: File) {
     private fun requireScratchSpace(sourceBytes: Long) {
         val needed = (sourceBytes.coerceAtMost(EditLimits.MAX_FILE_BYTES) * 2L + MIN_FREE_BYTES)
             .coerceAtMost(MAX_SCRATCH_BYTES)
-        val available = scratchRoot.usableSpace
-        require(available <= 0L || available >= needed) { "Nepakanka vietos saugiai PDF darbo kopijai" }
+        require(StorageSpace.fits(StorageSpace.available(scratchRoot), needed)) { "Nepakanka vietos saugiai PDF darbo kopijai" }
     }
 
     private companion object {

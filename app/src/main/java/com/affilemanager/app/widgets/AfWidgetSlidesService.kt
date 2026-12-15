@@ -79,7 +79,7 @@ internal class SlidesFactory(private val app: AFFileManagerApplication, private 
             }
             if (app.graph.appLock.enabled.value || !AfWidgetProvider.owns(app, id)) return@runBlocking unavailable()
             if (visual == null) return@runBlocking unavailable()
-            visual?.let { source ->
+            visual.let { source ->
                 val bitmap = if (config.rotation == 0) source.bitmap else Bitmap.createBitmap(source.bitmap, 0, 0, source.bitmap.width, source.bitmap.height,
                     Matrix().apply { postRotate(config.rotation.toFloat()) }, true)
                 view.setImageViewBitmap(R.id.widget_slide_image, bitmap)

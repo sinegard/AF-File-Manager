@@ -68,10 +68,10 @@ class NearbySaveFailureIsolationTest {
         try {
             NearbyTransferController.connection.clear()
             NearbyTransferController.clearFinished()
-            LanHttpServer(receive, address, concurrentUploads = parallelism,
+            LanHttpServer(receive, address, requireSenderApproval = true, concurrentUploads = parallelism,
                 receiveDestinations = mapOf(EntryKind.VIDEO to videos), receivedFileCommitter = committer,
                 onDiagnostic = { diagnostics.add(it) }, diagnosticsEnabled = { true }).use { server ->
-                val session = server.start()
+                val session = server.startApprovedFixture()
                 val peer = NearbyPairing.create(session.address, session.port, session.code)
                 val selection = app.graph.nearbySources.prepareLocalPaths(sources.map(File::getAbsolutePath)).getOrThrow()
                 prepared = selection

@@ -1,5 +1,6 @@
 package com.affilemanager.app.data
 
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import com.affilemanager.app.model.ConflictPolicy
 import com.affilemanager.app.model.EntryKind
@@ -75,6 +76,12 @@ data class RecentViewPreferences(
 /** Persists non-secret screen choices. Temporary passwords and pairing codes never enter this store. */
 class UiPreferenceRepository(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val ownFiles = "content://${context.packageName}.files/"
+
+    private fun avatarUri(saved: String): String {
+        val old = "${ownFiles}app_internal/visual-crops/"
+        return if (saved.startsWith(old)) "${ownFiles}visual_crops/" + saved.removePrefix(old) else saved
+    }
 
     fun loadShare(defaultPath: String, defaultReceiverName: String): ShareScreenPreferences = runCatching {
         val json = JSONObject(preferences.getString(KEY_SHARE, null) ?: return@runCatching defaultShare(defaultPath, defaultReceiverName))
@@ -95,8 +102,8 @@ class UiPreferenceRepository(context: Context) {
                 nearbyPathHistory = json.optJSONArray("nearbyPathHistory")?.let { history ->
                     (0 until history.length()).map { index -> history.optString(index) }
                 }.orEmpty(),
-                receiverAvatarUri = json.optString("receiverAvatarUri"),
-                groupAvatarUri = json.optString("groupAvatarUri"),
+                receiverAvatarUri = avatarUri(json.optString("receiverAvatarUri")),
+                groupAvatarUri = avatarUri(json.optString("groupAvatarUri")),
                 hideOwnGroupRow = json.optBoolean("hideOwnGroupRow", false),
                 nearbyConcurrentUploads = json.optInt("nearbyConcurrentUploads", 1),
                 nearbyTypePaths = json.optJSONObject("nearbyTypePaths")?.let { paths ->
@@ -130,7 +137,7 @@ class UiPreferenceRepository(context: Context) {
             .put("anonymous", normalized.anonymous)
             .put("receiverName", normalized.receiverName)
             .put("groupName", normalized.groupName)
-        check(preferences.edit().putString(KEY_SHARE, json.toString()).commit()) {
+        check(preferences.commitChanges { putString(KEY_SHARE, json.toString()) }) {
             "Nustatymų įrašyti nepavyko"
         }
     }
@@ -172,7 +179,7 @@ class UiPreferenceRepository(context: Context) {
             .put("olderThanDays", normalized.olderThanDays ?: JSONObject.NULL)
             .put("tags", normalized.tags.toJsonArray())
             .put("advancedExpanded", normalized.advancedExpanded)
-        check(preferences.edit().putString(KEY_SEARCH, json.toString()).commit()) {
+        check(preferences.commitChanges { putString(KEY_SEARCH, json.toString()) }) {
             "Nustatymų įrašyti nepavyko"
         }
     }
@@ -191,7 +198,7 @@ class UiPreferenceRepository(context: Context) {
             .put("sort", value.sort)
             .put("ascending", value.ascending)
             .put("dateRange", value.dateRange)
-        check(preferences.edit().putString(KEY_RECENT_VIEW, json.toString()).commit()) {
+        check(preferences.commitChanges { putString(KEY_RECENT_VIEW, json.toString()) }) {
             "Nustatymų įrašyti nepavyko"
         }
     }
@@ -222,7 +229,7 @@ class UiPreferenceRepository(context: Context) {
         val json = JSONObject().put("version", 1)
             .put("copy", writeOptions(value.optionsFor(false)))
             .put("move", writeOptions(value.optionsFor(true)))
-        check(preferences.edit().putString(KEY_TRANSFER, json.toString()).commit()) {
+        check(preferences.commitChanges { putString(KEY_TRANSFER, json.toString()) }) {
             "Nustatymų įrašyti nepavyko"
         }
     }
@@ -237,7 +244,7 @@ class UiPreferenceRepository(context: Context) {
     fun saveFeatureVisibility(value: FeatureVisibility) {
         val json = JSONObject().put("version", 1)
             .put("hidden", value.hidden.sortedBy { it.ordinal }.map { it.name }.toJsonArray())
-        check(preferences.edit().putString(KEY_FEATURES, json.toString()).commit()) {
+        check(preferences.commitChanges { putString(KEY_FEATURES, json.toString()) }) {
             "Nustatymų įrašyti nepavyko"
         }
     }

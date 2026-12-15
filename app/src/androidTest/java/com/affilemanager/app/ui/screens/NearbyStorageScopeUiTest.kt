@@ -60,7 +60,7 @@ class NearbyStorageScopeUiTest {
             val largeText = androidx.compose.runtime.mutableStateOf(false)
             compose.setContent {
                 val configuration = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current).apply {
-                    setLocales(android.os.LocaleList(java.util.Locale(language.value)))
+                    setLocales(android.os.LocaleList(java.util.Locale.forLanguageTag(language.value)))
                 }
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(

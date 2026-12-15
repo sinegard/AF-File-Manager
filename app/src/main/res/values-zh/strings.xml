@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">语言</string>
-    <string name="language_description">应用程序界面语言. 窗口在改变后会更新.</string>
-    <string name="language_english">英语</string>
-    <string name="language_lithuanian">利塔维亚</string>
     <string name="open_with_chooser_title">“%1$s” 开放</string>
     <string name="edit_with_chooser_title">编辑 “%1$s”</string>
     <string name="share_file_chooser_title">分享文件</string>
@@ -12,11 +8,11 @@
     <string name="lan_transfer_channel_name">局部网络文件传输</string>
     <string name="lan_transfer_channel_description">只显示在运行 LAN文件转移时</string>
     <string name="lan_transfer_starting_title">AF File Manager LAN 转让</string>
-    <string name="lan_transfer_starting_text">启动服务器...</string>
+    <string name="lan_transfer_starting_text">启动服务器…</string>
     <string name="lan_transfer_running_title">AF File Manager LAN 转移正在进行</string>
     <string name="nearby_transfer_channel_name">附近的电话转移</string>
     <string name="nearby_transfer_notification_title">AF File Manager 电话转移</string>
-    <string name="nearby_transfer_starting_text">准备转移...</string>
+    <string name="nearby_transfer_starting_text">准备转移…</string>
     <string name="terminal_channel_name">活动终端</string>
     <string name="terminal_channel_description">保持开放的电话或服务器终端在背景中运行</string>
     <string name="terminal_notification_title">AF File Manager 终端</string>

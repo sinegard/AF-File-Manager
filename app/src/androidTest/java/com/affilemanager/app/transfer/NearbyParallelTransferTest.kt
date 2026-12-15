@@ -30,13 +30,13 @@ class NearbyParallelTransferTest {
         val maximum = AtomicInteger()
         var prepared: PreparedNearbyTransfer? = null
         try {
-            LanHttpServer(target, address, requestedCode = "12345678", concurrentUploads = 5,
+            LanHttpServer(target, address, requireSenderApproval = true, requestedCode = "12345678", concurrentUploads = 5,
                 receiveDestinations = mapOf(com.affilemanager.app.model.EntryKind.DOCUMENT to documents),
                 onUploadProgress = { progress -> maximum.accumulateAndGet(progress.files.count { it.status == TransferFileStatus.TRANSFERRING }, ::maxOf) }).use { server ->
-                val session = server.start()
+                val session = server.startApprovedFixture()
                 prepared = app.graph.nearbySources.prepareLocalPaths(sources.map(File::getAbsolutePath)).getOrThrow()
                 NearbyTransferController.clearFinished()
-                NearbyTransferController.start(app, NearbyPairing.create(session.address, session.port, session.code, "Fixture"), prepared!!, null)
+                NearbyTransferController.start(app, NearbyPairing.create(session.address, session.port, session.code, "Fixture"), prepared, null)
                 val state = withTimeout(90000) {
                     while (NearbyTransferController.state.value.status in setOf(NearbyTransferStatus.STARTING, NearbyTransferStatus.RUNNING)) delay(50)
                     NearbyTransferController.state.value

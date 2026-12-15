@@ -1,12 +1,13 @@
 package com.affilemanager.app.update
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -49,7 +50,7 @@ class AppUpdateManager(
             _state.value = AppUpdateState.Checking
             runCatching { fetchLatestRelease() }
                 .onSuccess { release ->
-                    preferences.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+                    preferences.edit { putLong(KEY_LAST_CHECK, System.currentTimeMillis()) }
                     if (!UpdateVersionRules.isNewer(release.version, BuildConfig.VERSION_NAME)) {
                         clearReady()
                         _state.value = AppUpdateState.UpToDate(UpdateVersionRules.normalized(BuildConfig.VERSION_NAME))
@@ -86,10 +87,10 @@ class AppUpdateManager(
                 _state.value = AppUpdateState.Failed("APK saugos patikra nepavyko. Failas nebus diegiamas.", release)
                 return@launch
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !application.packageManager.canRequestPackageInstalls()) {
+            if (!application.packageManager.canRequestPackageInstalls()) {
                 _state.value = AppUpdateState.Ready(release, installPermissionRequired = true)
                 application.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${application.packageName}"))
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${application.packageName}".toUri())
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
                 return@launch
@@ -210,29 +211,29 @@ class AppUpdateManager(
         ?.takeIf { it.isFile && it.toPath().normalize().startsWith(File(application.filesDir, "updates").toPath().normalize()) }
 
     private fun persistReady(release: AppRelease, apk: File) {
-        preferences.edit()
-            .putString(KEY_READY_TAG, release.tag)
-            .putString(KEY_READY_VERSION, release.version)
-            .putString(KEY_READY_NOTES, release.notes)
-            .putString(KEY_READY_PAGE, release.pageUrl)
-            .putString(KEY_READY_DOWNLOAD, release.asset.downloadUrl)
-            .putString(KEY_READY_SHA, release.asset.sha256)
-            .putString(KEY_READY_PATH, apk.absolutePath)
-            .apply()
+        preferences.edit {
+            putString(KEY_READY_TAG, release.tag)
+            putString(KEY_READY_VERSION, release.version)
+            putString(KEY_READY_NOTES, release.notes)
+            putString(KEY_READY_PAGE, release.pageUrl)
+            putString(KEY_READY_DOWNLOAD, release.asset.downloadUrl)
+            putString(KEY_READY_SHA, release.asset.sha256)
+            putString(KEY_READY_PATH, apk.absolutePath)
+        }
     }
 
     private fun clearReady() {
         readyFile?.delete()
         readyFile = null
-        preferences.edit()
-            .remove(KEY_READY_TAG)
-            .remove(KEY_READY_VERSION)
-            .remove(KEY_READY_NOTES)
-            .remove(KEY_READY_PAGE)
-            .remove(KEY_READY_DOWNLOAD)
-            .remove(KEY_READY_SHA)
-            .remove(KEY_READY_PATH)
-            .apply()
+        preferences.edit {
+            remove(KEY_READY_TAG)
+            remove(KEY_READY_VERSION)
+            remove(KEY_READY_NOTES)
+            remove(KEY_READY_PAGE)
+            remove(KEY_READY_DOWNLOAD)
+            remove(KEY_READY_SHA)
+            remove(KEY_READY_PATH)
+        }
     }
 
     private fun humanCheckError(error: Throwable): String = when (error) {

@@ -61,7 +61,7 @@ class Issue215StorageDiagnosticTest {
         }
         try {
             NearbyTransferController.connection.clear(); NearbyTransferController.clearFinished()
-            val serverResult = runCatching { LanHttpServer(root, address, requestedCode = "12345678") }
+            val serverResult = runCatching { LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678") }
             if (serverResult.isFailure) {
                 assertEquals("restricted", mode)
                 val failure = serverResult.exceptionOrNull()!!
@@ -70,7 +70,7 @@ class Issue215StorageDiagnosticTest {
                 return@runBlocking
             }
             serverResult.getOrThrow().use { server ->
-                val session = server.start()
+                val session = server.startApprovedFixture()
                 val peer = NearbyPairing.create(session.address, session.port, session.code)
                 val prepared = app.graph.nearbySources.prepareLocalPaths(listOf(source.path)).getOrThrow()
                 NearbyTransferController.start(app, peer, prepared.copy(relativePaths = listOf("$mode.mp4")))

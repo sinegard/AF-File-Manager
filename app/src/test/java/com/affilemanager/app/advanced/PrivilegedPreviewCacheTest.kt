@@ -11,6 +11,14 @@ class PrivilegedPreviewCacheTest {
     @get:Rule val temporary = TemporaryFolder()
     private val entry = FileEntry("/private/song.ogg", "song.ogg", EntryKind.AUDIO, 4, 1, false, true, false)
 
+    @Test fun noDestinationWhenCapacityIsUnknownFullOrBelowReserve() {
+        for (bytes in listOf(null, 0L, 3L)) {
+            val cache = PrivilegedPreviewCache(temporary.root) { bytes }
+            assertThrows(IllegalArgumentException::class.java) { cache.createDestination(entry) }
+            assertTrue(temporary.root.resolve("privileged-previews").listFiles()!!.isEmpty())
+        }
+    }
+
     @Test fun newPreviewDoesNotDeleteAnOwnedCopyAndCleanupStaysInsideCache() {
         val cache = PrivilegedPreviewCache(temporary.root)
         val first = cache.createDestination(entry).apply { writeText("one!") }

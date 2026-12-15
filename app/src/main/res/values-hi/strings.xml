@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">भाषा</string>
-    <string name="language_description">एप इंटरफ़ेस भाषा. विंडो परिवर्तन के बाद ताज़ा हो जाता है.</string>
-    <string name="language_english">अंग्रेजी</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">“%1$s” के साथ खोलें</string>
     <string name="edit_with_chooser_title">“%1$s” के साथ संपादित करें</string>
     <string name="share_file_chooser_title">फ़ाइल साझा करें</string>
@@ -12,11 +8,11 @@
     <string name="lan_transfer_channel_name">स्थानीय नेटवर्क फ़ाइल स्थानांतरण</string>
     <string name="lan_transfer_channel_description">केवल जब आप LAN फ़ाइल स्थानांतरण चलाते हैं प्रदर्शित किया</string>
     <string name="lan_transfer_starting_title">AF File Manager LAN स्थानांतरण</string>
-    <string name="lan_transfer_starting_text">सर्वर शुरू...</string>
+    <string name="lan_transfer_starting_text">सर्वर शुरू…</string>
     <string name="lan_transfer_running_title">AF File Manager LAN स्थानांतरण चल रहा है</string>
     <string name="nearby_transfer_channel_name">निकटतम फोन स्थानांतरण</string>
     <string name="nearby_transfer_notification_title">AF File Manager टेलीफोन ट्रांसफर</string>
-    <string name="nearby_transfer_starting_text">स्थानांतरण की तैयारी...</string>
+    <string name="nearby_transfer_starting_text">स्थानांतरण की तैयारी…</string>
     <string name="terminal_channel_name">सक्रिय टर्मिनल</string>
     <string name="terminal_channel_description">पृष्ठभूमि में एक खुला फोन या सर्वर टर्मिनल चल रहा है</string>
     <string name="terminal_notification_title">AF File Manager टर्मिनल</string>

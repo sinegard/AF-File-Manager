@@ -1,5 +1,6 @@
 package com.affilemanager.app.transfer
 
+import androidx.core.net.toUri
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -28,7 +29,7 @@ internal object NearbyPrimaryReceiveFolder {
     /** Suggest a starting location, never treat the suggestion as a grant. */
     @Suppress("DEPRECATION")
     fun pickerStart(path: String): Uri? {
-        if (path.startsWith("content://")) return Uri.parse(path)
+        if (path.startsWith("content://")) return path.toUri()
         val primary = Environment.getExternalStorageDirectory().path
         return documentId(primary, path)?.let { DocumentsContract.buildDocumentUri(AUTHORITY, it) }
     }

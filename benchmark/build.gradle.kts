@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "com.affilemanager.benchmark"
-    compileSdk = 36
+    compileSdk = 37
     targetProjectPath = ":app"
 
     defaultConfig {

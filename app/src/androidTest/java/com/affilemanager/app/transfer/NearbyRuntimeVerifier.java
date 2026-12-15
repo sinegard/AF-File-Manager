@@ -35,7 +35,8 @@ public final class NearbyRuntimeVerifier {
         AtomicInteger acknowledged = new AtomicInteger();
         java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
         long[] busyStartedAt = {0};
-        try (ServerSocket server = new ServerSocket(0, 2, address)) {
+        NearbyTls.Listener listener = NearbyTestReceiverKt.fixtureListener(address, 2);
+        try (ServerSocket server = listener.getSocket()) {
             server.setSoTimeout(500);
             Thread receiver = new Thread(() -> {
                 long deadline = SystemClock.elapsedRealtime() + 120000;
@@ -99,7 +100,7 @@ public final class NearbyRuntimeVerifier {
             }, "AF-owned-native-transfer-fixture");
             receiver.start();
             try {
-                String pairing = "af-file-manager://receive?host=" + address.getHostAddress() + "&port=" + server.getLocalPort() + "&code=12345678&name=NativeFixture";
+                String pairing = "af-file-manager://receive-tls?host=" + address.getHostAddress() + "&port=" + server.getLocalPort() + "&code=" + listener.getCode() + "&name=NativeFixture";
                 int[] expectedUploads = {1, 2, 4, 5, 6};
                 for (int batch = 1; batch <= expectedUploads.length; batch++) {
                     // Exercise the same share -> preview -> explicit Start path as a user.

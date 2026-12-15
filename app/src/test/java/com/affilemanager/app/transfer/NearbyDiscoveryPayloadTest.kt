@@ -16,7 +16,7 @@ class NearbyDiscoveryPayloadTest {
         }
     }
     @Test fun groupDiscoveryIsOptionalAndItsUtf8MetadataRemainsBounded() {
-        val pairing = NearbyPairing.create("192.168.1.20", 8088, "12345678", "Phone")
+        val pairing = NearbyPairing.create("192.168.1.20", 8088, "12345678." + "A".repeat(43), "Phone")
         val attributes = NearbyDiscoveryPayload.attributes(pairing, "Phone", "Android", "新".repeat(64))
         assertTrue(attributes.values.all { it.size <= 128 })
         val group = NearbyDiscoveryPayload.decode("AF group", 8088, "192.168.1.20", attributes)
@@ -28,7 +28,7 @@ class NearbyDiscoveryPayloadTest {
     }
     @Test
     fun advertisedPrivateReceiverRoundTripsWithoutPersistingAnything() {
-        val pairing = NearbyPairing.create("192.168.1.20", 8088, "12345678", "My phone")
+        val pairing = NearbyPairing.create("192.168.1.20", 8088, "12345678." + "A".repeat(43), "My phone")
         val attributes = NearbyDiscoveryPayload.attributes(pairing, "My phone", "Samsung M13")
         val result = NearbyDiscoveryPayload.decode("AF My phone", 8088, "192.168.1.20", attributes)
 
@@ -41,7 +41,7 @@ class NearbyDiscoveryPayloadTest {
     @Test
     fun publicOrMalformedAdvertisementsAreIgnored() {
         val valid = NearbyDiscoveryPayload.attributes(
-            NearbyPairing.create("10.0.0.2", 8080, "12345678", "Phone"),
+            NearbyPairing.create("10.0.0.2", 8080, "12345678." + "A".repeat(43), "Phone"),
             "Phone",
             "Android",
         ).toMutableMap()

@@ -1,5 +1,6 @@
 package com.affilemanager.app.transfer
 
+import androidx.core.net.toUri
 import com.affilemanager.app.ui.localization.appString
 import com.affilemanager.app.ui.localization.appLanguageContext
 
@@ -135,7 +136,9 @@ object NearbyTransferController {
     }
 
     fun cancel(context: Context) {
-        context.startService(Intent(context, NearbyTransferService::class.java).setAction(NearbyTransferService.ACTION_CANCEL))
+        val pending = queue.pendingIds()
+        if (pending.isNotEmpty()) context.startService(Intent(context, NearbyTransferService::class.java)
+            .setAction(NearbyTransferService.ACTION_CANCEL).putStringArrayListExtra("cancel_ids", ArrayList(pending)))
     }
 
     @Synchronized
@@ -238,7 +241,7 @@ class NearbyTransferService : Service() {
     private val metadataLock = kotlinx.coroutines.sync.Mutex()
     private var currentBatchId: String? = null
     private var lastStartId = 0
-    private var disconnecting = false
+    @Volatile private var disconnecting = false
     private var controlJobs = 0
     private var idleStopJob: Job? = null
     private val ownedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -264,7 +267,7 @@ class NearbyTransferService : Service() {
         idleStopJob?.cancel()
         idleStopJob = null
         when (intent?.action) {
-            ACTION_CANCEL -> cancelTransfer()
+            ACTION_CANCEL -> cancelTransfer(intent.getStringArrayListExtra("cancel_ids")?.toSet())
             ACTION_CANCEL_FILE -> cancelFile(
                 intent.getStringExtra(EXTRA_BATCH_ID).orEmpty(),
                 intent.getIntExtra(EXTRA_FILE_INDEX, 0),
@@ -295,6 +298,7 @@ class NearbyTransferService : Service() {
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
             while (true) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val batch = NearbyTransferController.queue.nextToPrepare() ?: break
                 ownedIds.add(batch.id)
             try {
@@ -424,6 +428,15 @@ class NearbyTransferService : Service() {
                 }
             }
         }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        disconnecting = true
+        finishForeground()
+        stopSelf()
+        // onDestroy cancels the local work and cleans up only service-owned staging.
+        ownedIds.addAll(NearbyTransferController.queue.pendingIds())
+        client.dispatcher.cancelAll()
     }
 
     override fun onDestroy() {
@@ -652,11 +665,11 @@ class NearbyTransferService : Service() {
         state.files.map { it.stopPending(status) }
 
     private fun announceFiles(pairing: NearbyPairing, cookie: String, files: List<TransferFileProgress>, batchId: String) {
-        val url = "http://${pairing.host}:${pairing.port}/nearby/manifest".toHttpUrl()
+        val url = "${pairing.endpoint}/nearby/manifest".toHttpUrl()
         val request = Request.Builder().url(url)
             .post(NearbyTransferManifest.encode(files).toRequestBody("application/json".toMediaType()))
             .header("Cookie", cookie).header("X-AF-Batch-ID", batchId).build()
-        val call = client.newCall(request)
+        val call = NearbyTls.client(client, pairing.code).newCall(request)
         if (request.url.encodedPath != "/upload") call.timeout().timeout(15, TimeUnit.SECONDS)
         activeCall = call
         call.execute().use { response ->
@@ -666,10 +679,20 @@ class NearbyTransferService : Service() {
         }
     }
 
-    private fun login(pairing: NearbyPairing, rememberSession: Boolean = true, batchId: String? = currentBatchId): String {
+    private fun login(pairing: NearbyPairing, rememberSession: Boolean = true, batchId: String? = currentBatchId,
+        chatName: String? = null,
+    ): String {
         val batch = batchId?.let(NearbyTransferController.queue::get)
-        val result = NearbyLoginClient.login(client, pairing, batch?.returnPairing?.receiverName ?: Build.MODEL,
-            checkCancelled = { if (cancelledByUser || disconnecting) throw CancellationException("Siuntimas atšauktas") },
+        val group = NearbyGroupController.state.value
+        val ownGroupName = group.ownPairing?.receiverName?.takeIf {
+            group.members.any { member -> member.pairing == pairing }
+        }
+        val senderName = chatName?.takeIf(String::isNotBlank) ?: batch?.returnPairing?.receiverName ?: ownGroupName ?: Build.MODEL
+        val result = NearbyLoginClient.login(client, pairing, senderName,
+            checkCancelled = {
+                if (disconnecting || batchId != null && NearbyTransferController.queue.get(batchId)?.state?.status?.finished() != false)
+                    throw CancellationException("Siuntimas atšauktas")
+            },
             onCall = { activeCall = it }, onWaiting = {
                 batch?.let { publishBatch(it.id, it.state.copy(message = "Laukiama gavėjo patvirtinimo")) }
             })
@@ -684,9 +707,9 @@ class NearbyTransferService : Service() {
     }
 
     private fun announceReturnPeer(pairing: NearbyPairing, cookie: String, returnPairing: NearbyPairing) {
-        val request = Request.Builder().url("http://${pairing.host}:${pairing.port}/nearby/peer")
+        val request = Request.Builder().url("${pairing.endpoint}/nearby/peer")
             .header("Cookie", cookie).post(returnPairing.encoded().toRequestBody("text/plain".toMediaType())).build()
-        val call = client.newCall(request)
+        val call = NearbyTls.client(client, pairing.code).newCall(request)
         if (request.url.encodedPath != "/upload") call.timeout().timeout(15, TimeUnit.SECONDS)
         activeCall = call
         call.execute().use { response ->
@@ -712,7 +735,7 @@ class NearbyTransferService : Service() {
             batchId, fileIndex, totalBytes = source.length))
         val directory = relativePath.substringBeforeLast('/', "")
         val name = relativePath.substringAfterLast('/')
-        val url = "http://${pairing.host}:${pairing.port}/".toHttpUrl().newBuilder()
+        val url = "${pairing.endpoint}/".toHttpUrl().newBuilder()
             .addPathSegment("upload")
             .addQueryParameter("dir", directory)
             .addQueryParameter("name", name)
@@ -728,7 +751,7 @@ class NearbyTransferService : Service() {
             .header("X-AF-Batch-ID", batchId)
             .header("User-Agent", "AF-File-Manager/Nearby")
             .build()
-        val call = client.newCall(request)
+        val call = NearbyTls.client(client, pairing.code).newCall(request)
         if (request.url.encodedPath != "/upload") call.timeout().timeout(15, TimeUnit.SECONDS)
         val uploadKey = fileKey(batchId, fileIndex)
         check(payloadCalls.putIfAbsent(uploadKey, call) == null) { "Failas jau siunčiamas" }
@@ -840,7 +863,7 @@ class NearbyTransferService : Service() {
     }
 
     private fun createRemoteDirectory(pairing: NearbyPairing, cookie: String, relativePath: String, batchId: String) {
-        val url = "http://${pairing.host}:${pairing.port}/".toHttpUrl().newBuilder()
+        val url = "${pairing.endpoint}/".toHttpUrl().newBuilder()
             .addPathSegment("mkdir")
             .addQueryParameter("path", relativePath)
             .build()
@@ -851,13 +874,13 @@ class NearbyTransferService : Service() {
             .header("X-AF-Batch-ID", batchId)
             .header("User-Agent", "AF-File-Manager/Nearby")
             .build()
-        val call = client.newCall(request)
+        val call = NearbyTls.client(client, pairing.code).newCall(request)
         if (request.url.encodedPath != "/upload") call.timeout().timeout(15, TimeUnit.SECONDS)
         activeCall = call
         call.execute().use { response ->
             checkSessionResponse(pairing, response.code)
             require(response.isSuccessful) {
-                response.body?.string()?.take(200)?.ifBlank { null }
+                response.body.string().take(200).ifBlank { null }
                     ?: "Gavęs telefonas neatvėrė aplanko (${response.code})"
             }
         }
@@ -909,7 +932,7 @@ class NearbyTransferService : Service() {
                 )
             } else {
                 require(paths[index].isBlank()) { "Siuntimo rinkinio keliai nesutampa" }
-                val uri = Uri.parse(uriValue)
+                val uri = uriValue.toUri()
                 require(uri.scheme == "content" && seenSources.add("uri:$uri")) {
                     "Palaikomos tik Android dokumentų nuorodos"
                 }
@@ -986,13 +1009,20 @@ class NearbyTransferService : Service() {
             ?: throw IOException("Failo srautas nepasiekiamas: $name")
     }
 
-    private fun cancelTransfer() {
-        cancelledByUser = true
-        val abandoned = NearbyTransferController.queue.cancel()
+    private fun cancelTransfer(ids: Set<String>? = null) {
+        val abandoned = NearbyTransferController.queue.cancel(ids)
+        if (ids != null && abandoned.isEmpty()) { finishIfIdle(); return }
         ownedIds.addAll(abandoned.map { it.id })
-        client.dispatcher.cancelAll()
-        synchronized(this) { preparationJobs.values.forEach { it.cancel() } }
-        transferJob?.cancel(CancellationException("Siuntimas atšauktas"))
+        synchronized(this) {
+            if (ids == null || !NearbyTransferController.queue.hasPending()) {
+                client.dispatcher.cancelAll()
+                preparationJobs.values.forEach { it.cancel() }
+            }
+            if (ids == null || currentBatchId in ids) {
+                cancelledByUser = true
+                transferJob?.cancel(CancellationException("Siuntimas atšauktas"))
+            }
+        }
         synchronized(this) { controlJobs++ }
         scope.launch {
             try {
@@ -1071,12 +1101,12 @@ class NearbyTransferService : Service() {
         NearbyChatController.sending(true)
         scope.launch {
             try {
-                val cookie = NearbyTransferController.connection.cookieFor(peer) ?: login(peer)
-                val request = Request.Builder().url("http://${peer.host}:${peer.port}/nearby/message")
+                val cookie = NearbyTransferController.connection.cookieFor(peer) ?: login(peer, batchId = null, chatName = senderName)
+                val request = Request.Builder().url("${peer.endpoint}/nearby/message")
                     .header("Cookie", cookie)
                     .post(message.toRequestBody("text/plain; charset=utf-8".toMediaType()))
                     .build()
-                client.newCall(request).apply { timeout().timeout(15, TimeUnit.SECONDS) }.execute().use { response ->
+                NearbyTls.client(client, peer.code).newCall(request).apply { timeout().timeout(15, TimeUnit.SECONDS) }.execute().use { response ->
                     require(response.code != 403 || response.header("X-AF-Message-Blocked") != "1") {
                         "Žinutės iš šio telefono užblokuotos"
                     }
@@ -1101,9 +1131,9 @@ class NearbyTransferService : Service() {
     }
 
     private fun sendControl(peer: NearbyPairing, cookie: String, path: String, id: String? = null) {
-        val request = Request.Builder().url("http://${peer.host}:${peer.port}$path").header("Cookie", cookie)
+        val request = Request.Builder().url("${peer.endpoint}$path").header("Cookie", cookie)
             .post(ByteArray(0).toRequestBody(null)).apply { if (id != null) header("X-AF-Batch-ID", id) }.build()
-        val call = client.newCall(request)
+        val call = NearbyTls.client(client, peer.code).newCall(request)
         call.timeout().timeout(3, TimeUnit.SECONDS)
         call.execute().use { require(it.isSuccessful || it.code == 404) { "Gavimo sesija nepatvirtinta" } }
     }
@@ -1115,12 +1145,12 @@ class NearbyTransferService : Service() {
         batchId: String,
         fileIndex: Int,
     ) {
-        val url = "http://${peer.host}:${peer.port}$path".toHttpUrl().newBuilder()
+        val url = "${peer.endpoint}$path".toHttpUrl().newBuilder()
             .addQueryParameter("fileIndex", fileIndex.toString())
             .build()
         val request = Request.Builder().url(url).header("Cookie", cookie).header("X-AF-Batch-ID", batchId)
             .post(ByteArray(0).toRequestBody(null)).build()
-        client.newCall(request).apply { timeout().timeout(3, TimeUnit.SECONDS) }.execute().use {
+        NearbyTls.client(client, peer.code).newCall(request).apply { timeout().timeout(3, TimeUnit.SECONDS) }.execute().use {
             require(it.isSuccessful || it.code == 404) { "Gavimo sesija nepatvirtinta" }
         }
     }
@@ -1138,11 +1168,11 @@ class NearbyTransferService : Service() {
         timeoutMillis: Long = 3_000L,
     ): RemoteFileReport? {
         if (!NearbyTransferController.connection.supportsQueue(peer)) return null
-        val url = "http://${peer.host}:${peer.port}/nearby/file-status".toHttpUrl().newBuilder()
+        val url = "${peer.endpoint}/nearby/file-status".toHttpUrl().newBuilder()
             .addQueryParameter("fileIndex", fileIndex.toString())
             .build()
         val request = Request.Builder().url(url).header("Cookie", cookie).header("X-AF-Batch-ID", batchId).get().build()
-        return client.newCall(request).apply { timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS) }.execute().use { response ->
+        return NearbyTls.client(client, peer.code).newCall(request).apply { timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS) }.execute().use { response ->
             checkSessionResponse(peer, response.code)
             if (!response.isSuccessful) return@use null
             RemoteFileReport(runCatching { TransferFileStatus.valueOf(response.peekBody(32L).string()) }.getOrNull(),

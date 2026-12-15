@@ -1,5 +1,6 @@
 package com.affilemanager.app.widgets
 
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import android.os.Environment
 import org.json.JSONArray
@@ -71,13 +72,13 @@ internal class AfWidgetStore(context: Context, name: String = "home_widgets_v1")
             .put("density", config.density).put("rotation", config.rotation)
             .put("repeat", config.repeat).put("speed", config.speed).put("query", config.query).put("index", config.index)
             .put("storage", config.storage.name).put("slideSeconds", config.slideSeconds).put("transition", config.transition.name).toString()
-        check(value.length <= 140_000 && preferences.edit().putString(id.toString(), value).commit()) { "Nepavyko išsaugoti valdiklio nustatymų" }
+        check(value.length <= 140_000 && preferences.commitChanges { putString(id.toString(), value) }) { "Nepavyko išsaugoti valdiklio nustatymų" }
     }
     fun compareAndSet(id: Int, expected: AfWidgetConfig, updated: AfWidgetConfig): Boolean = synchronized(writeLock) {
         if (load(id) != expected) false else { save(id, updated); true }
     }
     fun remove(id: Int) = synchronized(writeLock) {
-        check(preferences.edit().remove(id.toString()).commit())
+        check(preferences.commitChanges { remove(id.toString()) })
     }
     companion object { const val MAX_WIDGETS = 32; private val writeLock = Any() }
 }

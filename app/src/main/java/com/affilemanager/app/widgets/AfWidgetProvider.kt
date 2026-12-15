@@ -1,5 +1,9 @@
 package com.affilemanager.app.widgets
 
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
+import com.affilemanager.app.core.StorageSpace
+
 import android.app.ActivityManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -66,14 +70,14 @@ class AfWidgetProvider : AppWidgetProvider() {
         val config = AfWidgetStore(context).load(id) ?: return
         val app = context.applicationContext as AFFileManagerApplication
         if (config.kind == AfWidgetKind.IMAGES && action == "slide") {
-            if (intent.data != Uri.parse("af-widget://$id/slides-control")) return
+            if (intent.data != "af-widget://$id/slides-control".toUri()) return
             val index = intent.getIntExtra("slide_index", -1)
             val revision = intent.getStringExtra("slide_revision").orEmpty()
             val command = intent.getStringExtra("slide_command")
             if (index !in 0 until AfWidgetConfig.MAX_SOURCES || !revision.matches(Regex("[0-9a-f]{16}")) ||
                 command !in setOf("open", "previous", "next")) return
             if (command == "open" || app.graph.appLock.enabled.value) {
-                context.startActivity(launchIntent(context, id).setData(Uri.parse("af-widget://$id/slideshow-open"))
+                context.startActivity(launchIntent(context, id).setData("af-widget://$id/slideshow-open".toUri())
                     .putExtra("slide_index", index).putExtra("slide_revision", revision))
                 return
             }
@@ -204,7 +208,7 @@ class AfWidgetProvider : AppWidgetProvider() {
             }
         }
         internal fun launchIntent(context: Context, id: Int, action: String = "open") = Intent().setComponent(ComponentName(context, ENTRY_CLASS))
-            .setAction(ACTION_OPEN).setData(Uri.parse("af-widget://$id/$action"))
+            .setAction(ACTION_OPEN).setData("af-widget://$id/$action".toUri())
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_ACTION, action)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         internal fun request(context: Context, intent: Intent): AfWidgetRequest? {
@@ -302,7 +306,7 @@ internal object AfWidgetRenderer {
             AfWidgetKind.STORAGE -> {
                 val (total, free) = when (config.storage) {
                     AfWidgetStorage.RAM -> ActivityManager.MemoryInfo().also { app.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.let { it.totalMem to it.availMem }
-                    AfWidgetStorage.ROOT -> File("/").let { it.totalSpace to it.usableSpace }
+                    AfWidgetStorage.ROOT -> File("/").let { it.totalSpace to (StorageSpace.available(it) ?: 0L) }
                     else -> app.graph.localFiles.roots().firstOrNull { root -> root.kind == when (config.storage) {
                         AfWidgetStorage.SD -> com.affilemanager.app.model.StorageRootKind.SD_CARD
                         AfWidgetStorage.USB -> com.affilemanager.app.model.StorageRootKind.USB_STORAGE
@@ -312,7 +316,7 @@ internal object AfWidgetRenderer {
                 if (total > 0) {
                     val colors = resolveAfOpaqueColors(app, app.graph.appearance.settings.value,
                         app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
-                    val bitmap = Bitmap.createBitmap(256, 8, Bitmap.Config.ARGB_8888)
+                    val bitmap = createBitmap(256, 8, Bitmap.Config.ARGB_8888)
                     val canvas = android.graphics.Canvas(bitmap)
                     canvas.drawColor(colors.surfaceVariant.toArgb())
                     val used = (total - free).coerceIn(0, total)
@@ -342,12 +346,12 @@ internal object AfWidgetRenderer {
                     // The key has at most MAX_SOURCES variants per live widget.
                     val start = config.index.coerceIn(0, AfWidgetConfig.MAX_SOURCES - 1)
                     views.setRemoteAdapter(R.id.widget_flipper, Intent(app, AfWidgetSlidesService::class.java)
-                        .setData(Uri.parse("af-widget://$id/slides/$start"))
+                        .setData("af-widget://$id/slides/$start".toUri())
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra("slide_start", start))
                     // Collections require a fill-in template. Keep its destination, action and widget
                     // identity fixed; request() validates the only variable fields before routing.
                     val template = Intent(app, AfWidgetProvider::class.java).setAction("com.affilemanager.app.CONTROL_HOME_WIDGET")
-                        .setData(Uri.parse("af-widget://$id/slides-control"))
+                        .setData("af-widget://$id/slides-control".toUri())
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(AfWidgetProvider.EXTRA_ACTION, "slide")
                     views.setPendingIntentTemplate(R.id.widget_flipper, PendingIntent.getBroadcast(app, id, template,
                         PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
@@ -390,7 +394,7 @@ internal object AfWidgetRenderer {
         fun time(ms: Long): String = (ms.coerceAtLeast(0) / 1000).let { "%d:%02d".format(java.util.Locale.ROOT, it / 60, it % 60) }
         views.setTextViewText(R.id.widget_details, "${state.title}\n${time(state.positionMillis)} / ${time(state.durationMillis)}")
         if (state.phase == BackgroundPlaybackPhase.ERROR) views.setTextViewText(R.id.widget_details, "${state.title}\n${text(context, "Nepavyko")}")
-        val bitmap = Bitmap.createBitmap(256, 8, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(256, 8, Bitmap.Config.ARGB_8888)
         val app = context.applicationContext as AFFileManagerApplication
         val colors = resolveAfOpaqueColors(context, app.graph.appearance.settings.value,
             context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
@@ -440,17 +444,17 @@ internal object AfWidgetRenderer {
                 .forEach { setOnClickPendingIntent(it, openWidget) }
             fun control(action: String) = PendingIntent.getBroadcast(context, id,
                 Intent(context, AfWidgetProvider::class.java).setAction("com.affilemanager.app.CONTROL_HOME_WIDGET")
-                    .setData(Uri.parse("af-widget://$id/$action")).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .setData("af-widget://$id/$action".toUri()).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                     .putExtra(AfWidgetProvider.EXTRA_ACTION, action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             setOnClickPendingIntent(R.id.widget_play, control("play"))
             setOnClickPendingIntent(R.id.widget_previous, control("previous"))
             setOnClickPendingIntent(R.id.widget_next, control("next"))
             setOnClickPendingIntent(R.id.widget_stop, control("stop"))
-            val configure = Intent(context, AfWidgetConfigureActivity::class.java).setData(Uri.parse("af-widget://$id/configure"))
+            val configure = Intent(context, AfWidgetConfigureActivity::class.java).setData("af-widget://$id/configure".toUri())
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
             setOnClickPendingIntent(R.id.widget_settings, PendingIntent.getActivity(context, id, configure, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             val refresh = Intent(context, AfWidgetProvider::class.java).setAction("com.affilemanager.app.CONTROL_HOME_WIDGET")
-                .setData(Uri.parse("af-widget://$id/refresh")).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(AfWidgetProvider.EXTRA_ACTION, "refresh")
+                .setData("af-widget://$id/refresh".toUri()).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(AfWidgetProvider.EXTRA_ACTION, "refresh")
             setOnClickPendingIntent(R.id.widget_refresh, PendingIntent.getBroadcast(context, id, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             listOf(R.id.widget_settings to "Nustatymai", R.id.widget_refresh to "Atnaujinti", R.id.widget_previous to "Ankstesnis",
                 R.id.widget_next to "Kitas", R.id.widget_play to "Leisti", R.id.widget_stop to "Sustabdyti").forEach { (view, label) ->

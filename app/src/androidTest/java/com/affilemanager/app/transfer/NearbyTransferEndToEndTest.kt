@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicReference
 class NearbyTransferEndToEndTest {
     @Test fun groupSendsOnePrivateStageToTwoReceiversAndCleansItOnlyAfterBothFinish() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
-        val root = File(app.cacheDir, "nearby-group-${UUID.randomUUID()}").apply { check(mkdir()) }
+        val root = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "nearby-group-${UUID.randomUUID()}").apply { check(mkdir()) }
         val source = File(root, "group.bin").apply { writeBytes(ByteArray(2 * 1024 * 1024) { (it * 17).toByte() }) }
         val firstRoot = File(root, "first").apply { check(mkdir()) }
         val secondRoot = File(root, "second").apply { check(mkdir()) }
@@ -26,22 +26,26 @@ class NearbyTransferEndToEndTest {
             .first { it is Inet4Address && it.isSiteLocalAddress }
         var prepared: PreparedNearbyTransfer? = null
         try {
-            LanHttpServer(firstRoot, address, requestedCode = "12345678").use { first ->
-                LanHttpServer(secondRoot, address, requestedCode = "87654321").use { second ->
-                    val a = first.start()
-                    val b = second.start()
+            val firstSender = java.util.concurrent.atomic.AtomicReference<String?>()
+            val secondSender = java.util.concurrent.atomic.AtomicReference<String?>()
+            LanHttpServer(firstRoot, address, requireSenderApproval = true, requestedCode = "12345678",
+                onUploadProgress = { firstSender.set(it.files.firstOrNull()?.senderName) }).use { first ->
+                LanHttpServer(secondRoot, address, requireSenderApproval = true, requestedCode = "87654321",
+                    onUploadProgress = { secondSender.set(it.files.firstOrNull()?.senderName) }).use { second ->
+                    val a = first.startApprovedFixture()
+                    val b = second.startApprovedFixture()
                     val peers = listOf(NearbyPairing.create(a.address, a.port, a.code, "First"),
                         NearbyPairing.create(b.address, b.port, b.code, "Second"))
-                    val own = NearbyPairing.create(a.address, 29991, "23456789", "Organizer")
+                    val own = NearbyPairing.create(a.address, 29991, "23456789." + "A".repeat(43), "Organizer")
                     val invite = NearbyGroupInvite(own, "Test group")
                     NearbyGroupController.host(invite)
                     NearbyGroupController.hostMembers(invite, listOf(NearbyGroupMember(own, true)) + peers.map(::NearbyGroupMember))
                     val uri = androidx.core.content.FileProvider.getUriForFile(app, "${app.packageName}.files", source)
                     prepared = app.graph.nearbySources.prepareContentUris(listOf(uri), copyToPrivateStage = true).getOrThrow()
-                    val stage = File(requireNotNull(prepared!!.cleanupRootPath))
+                    val stage = File(requireNotNull(prepared.cleanupRootPath))
                     assertTrue(stage.exists())
                     NearbyTransferController.clearFinished()
-                    NearbyTransferController.startGroup(app, peers, prepared!!, null)
+                    NearbyTransferController.startGroup(app, peers, prepared, null)
                     val finished = withTimeout(45_000) {
                         while (NearbyTransferController.state.value.status in setOf(NearbyTransferStatus.STARTING, NearbyTransferStatus.RUNNING)) delay(50)
                         NearbyTransferController.state.value
@@ -51,6 +55,8 @@ class NearbyTransferEndToEndTest {
                     fun digest(file: File) = java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes()).toList()
                     assertEquals(digest(source), digest(firstRoot.resolve(source.name)))
                     assertEquals(digest(source), digest(secondRoot.resolve(source.name)))
+                    assertEquals(own.receiverName, firstSender.get())
+                    assertEquals(own.receiverName, secondSender.get())
                     assertTrue(source.exists())
                     assertTrue(!stage.exists())
                 }
@@ -70,11 +76,11 @@ class NearbyTransferEndToEndTest {
             .first { it is Inet4Address && it.isSiteLocalAddress }
         val returnPeer = AtomicReference<NearbyPairing?>()
         try {
-            LanHttpServer(root, address, requestedCode = "12345678",
+            LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678",
                 onNearbyPeer = { peer, _ -> returnPeer.set(peer) }).use { server ->
-                val session = server.start()
+                val session = server.startApprovedFixture()
                 val pairing = NearbyPairing.create(session.address, session.port, session.code, "Test receiver")
-                val ownPairing = NearbyPairing.create(session.address, session.port, "87654321", "This phone")
+                val ownPairing = NearbyPairing.create(session.address, session.port, "87654321." + "A".repeat(43), "This phone")
                 NearbyTransferController.clearFinished()
                 NearbyTransferController.start(app, pairing, PreparedNearbyTransfer.empty(), ownPairing)
                 val finished = withTimeout(20_000) {
@@ -96,7 +102,7 @@ class NearbyTransferEndToEndTest {
 
     @Test fun largeDocumentUriStreamsToReceiverWithoutStoppingOrKeepingAPartialFile() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
-        val root = File(app.cacheDir, "nearby-large-${UUID.randomUUID()}").apply { check(mkdir()) }
+        val root = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "nearby-large-${UUID.randomUUID()}").apply { check(mkdir()) }
         val source = File(root, "source.mp4")
         val destination = File(root, "destination").apply { check(mkdir()) }
         val block = ByteArray(256 * 1_024) { index -> (index * 31).toByte() }
@@ -106,8 +112,8 @@ class NearbyTransferEndToEndTest {
         val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .first { it is Inet4Address && it.isSiteLocalAddress }
         try {
-            LanHttpServer(destination, address, requestedCode = "12345678").use { server ->
-                val session = server.start()
+            LanHttpServer(destination, address, requireSenderApproval = true, requestedCode = "12345678").use { server ->
+                val session = server.startApprovedFixture()
                 val prepared = app.graph.nearbySources.prepareContentUris(listOf(uri), copyToPrivateStage = false).getOrThrow()
                 assertEquals(listOf(uri.toString()), prepared.sourceUris)
                 assertEquals(null, prepared.cleanupRootPath)
@@ -130,14 +136,15 @@ class NearbyTransferEndToEndTest {
         }
     }
 
-    @Test fun senderStillWorksWithAnOlderReceiverWithoutTheMetadataEndpoint() = runBlocking {
+    @Test fun encryptedSenderHandlesAMissingOptionalMetadataEndpoint() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val source = File(app.cacheDir, "legacy-${UUID.randomUUID()}.txt").apply { writeText("legacy-compatible") }
         val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .first { it is Inet4Address && it.isSiteLocalAddress }
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
         val routes = CopyOnWriteArrayList<String>()
-        val server = java.net.ServerSocket(0, 3, address).apply { soTimeout = 10_000 }
+        val listener = fixtureListener(address, 3)
+        val server = listener.socket.apply { soTimeout = 10_000 }
         try {
             val peer = executor.submit {
                 repeat(3) {
@@ -167,7 +174,7 @@ class NearbyTransferEndToEndTest {
                 }
             }
             val prepared = app.graph.nearbySources.prepareLocalPaths(listOf(source.path)).getOrThrow()
-            NearbyTransferController.start(app, NearbyPairing.create(address.hostAddress!!, server.localPort, "12345678"), prepared)
+            NearbyTransferController.start(app, NearbyPairing.create(address.hostAddress!!, server.localPort, listener.code), prepared)
             withTimeout(20_000) {
                 while (NearbyTransferController.state.value.status in setOf(NearbyTransferStatus.STARTING, NearbyTransferStatus.RUNNING)) delay(50)
             }
@@ -195,8 +202,8 @@ class NearbyTransferEndToEndTest {
             .first { it is Inet4Address && it.isSiteLocalAddress }
         val updates = CopyOnWriteArrayList<LanUploadProgress>()
         try {
-            LanHttpServer(destination, address, requestedCode = "12345678", onUploadProgress = { updates += it }).use { server ->
-                val session = server.start()
+            LanHttpServer(destination, address, requireSenderApproval = true, requestedCode = "12345678", onUploadProgress = { updates += it }).use { server ->
+                val session = server.startApprovedFixture()
                 val prepared = app.graph.nearbySources.prepareLocalPaths(listOf(text.path, empty.path)).getOrThrow()
                 NearbyTransferController.clearFinished()
                 NearbyTransferController.start(app, NearbyPairing.create(session.address, session.port, session.code, "Test receiver"), prepared)

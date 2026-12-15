@@ -20,8 +20,8 @@ class LanTransferHistoryTest {
             assertNull(state.url); assertNull(state.code); assertNull(state.username); assertNull(state.expiresAtMillis)
             assertEquals(complete, state.incomingUpload!!.files.first())
             assertEquals(listOf(TransferFileStatus.COMPLETED, TransferFileStatus.CANCELLED, TransferFileStatus.CANCELLED),
-                state.incomingUpload!!.files.map { it.status })
-            assertTrue(state.incomingUpload!!.files.drop(1).all { it.localPath == null })
+                state.incomingUpload.files.map { it.status })
+            assertTrue(state.incomingUpload.files.drop(1).all { it.localPath == null })
             LanTransferController.publishUpload(progress)
             assertEquals("A late socket callback cannot reactivate a closed session", state, LanTransferController.state.value)
             LanTransferController.publishStopped("Service ended")

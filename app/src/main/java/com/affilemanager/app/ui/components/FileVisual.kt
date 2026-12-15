@@ -276,8 +276,8 @@ fun LocalFileVisual(
     entry: FileEntry,
     targetWidth: Dp,
     targetHeight: Dp,
-    showThumbnails: Boolean = false,
     modifier: Modifier = Modifier,
+    showThumbnails: Boolean = false,
 ) {
     val storageKind = if (entry.isDirectory) null else {
         StorageLocationBadgeRules.kindForPath(entry.absolutePath, LocalStorageRoots.current)
@@ -408,8 +408,8 @@ fun SafFileVisual(
     entry: SafEntry,
     targetWidth: Dp,
     targetHeight: Dp,
-    showThumbnails: Boolean = false,
     modifier: Modifier = Modifier,
+    showThumbnails: Boolean = false,
 ) {
     val extension = entry.name.substringAfterLast('.', "").lowercase()
     if (entry.directory || !showThumbnails) {
@@ -839,7 +839,7 @@ internal object FileVisualLoader {
                 // Providers without a modification timestamp cannot promise a stable revision.
                 val uri = entry.uri.toUri()
                 val ownTemporaryProvider = uri.authority == "${context.packageName}.files" &&
-                    uri.pathSegments.firstOrNull() == "app_cache"
+                    uri.pathSegments.firstOrNull()?.startsWith("app_cache") == true
                 val persistent = !ownTemporaryProvider && entry.modifiedAtMillis > 0L && entry.sizeBytes > 0L
                 val cached = if (persistent) diskVisual(context, key, source, revision) else null
                 cached ?: decodeVisual {
@@ -1120,9 +1120,9 @@ internal object FileVisualLoader {
         val config = bitmap.config?.takeUnless { it == Bitmap.Config.HARDWARE } ?: Bitmap.Config.ARGB_8888
         val colorSpace = bitmap.colorSpace
         val output = if (config != Bitmap.Config.ALPHA_8 && colorSpace != null) {
-            Bitmap.createBitmap(width, height, config, bitmap.hasAlpha(), colorSpace)
+            createBitmap(width, height, config, bitmap.hasAlpha(), colorSpace)
         } else {
-            Bitmap.createBitmap(width, height, config).apply { setHasAlpha(bitmap.hasAlpha()) }
+            createBitmap(width, height, config).apply { setHasAlpha(bitmap.hasAlpha()) }
         }
         output.density = bitmap.density
         try {

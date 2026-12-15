@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">भाषा</string>
-    <string name="language_description">अॅप इंटरफेस भाषा. बदल झाल्यानंतर विंडो ताजेतवाने होते.</string>
-    <string name="language_english">इंग्रजी</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">“%1$s” सह उघडा</string>
     <string name="edit_with_chooser_title">“%1$s” सह संपादित करा</string>
     <string name="share_file_chooser_title">फाईल सामायिक करा</string>

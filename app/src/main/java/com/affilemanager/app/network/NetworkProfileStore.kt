@@ -1,5 +1,6 @@
 package com.affilemanager.app.network
 
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import com.affilemanager.app.security.CredentialVault
 import kotlinx.coroutines.Dispatchers
@@ -170,7 +171,7 @@ class NetworkProfileStore(
                     .put("encryptedSecret", record.encryptedSecret),
             )
         }
-        check(preferences.edit().putString(KEY_PROFILES, array.toString()).commit()) { "Profilio įrašyti nepavyko" }
+        check(preferences.commitChanges { putString(KEY_PROFILES, array.toString()) }) { "Profilio įrašyti nepavyko" }
     }
 
     private data class ProfileRecord(

@@ -19,7 +19,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Close
 import com.affilemanager.app.ui.theme.AfDropdownMenu as DropdownMenu
@@ -75,6 +75,7 @@ internal fun DeviceCleanupDialog(
     onOpenAppSettings: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onForceStop: (String) -> Unit,
+    onReviewTemporaryFiles: (() -> Unit)? = null,
 ) {
     if (!state.open) return
     var page by remember { mutableStateOf(DeviceCleanupPage.UNUSED_APPS) }
@@ -140,12 +141,17 @@ internal fun DeviceCleanupDialog(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!selecting && onReviewTemporaryFiles != null) {
+                    TextButton(onClick = onReviewTemporaryFiles, modifier = Modifier.weight(1f).testTag("device_cleanup_temporary")) {
+                        LText("Laikini failai")
+                    }
+                }
                 if (selecting) {
                     Text("${selected.size} / ${pageApps.size}", Modifier.weight(1f))
                     IconButton(onClick = { selecting = false; selected = emptySet(); selectedOnly = false }) {
                         Icon(Icons.Rounded.Close, uiText("Atšaukti"))
                     }
-                } else Box(Modifier.weight(1f))
+                } else if (onReviewTemporaryFiles == null) Box(Modifier.weight(1f))
                 Box {
                     IconButton(onClick = { menu = true }, modifier = Modifier.testTag("cleanup_overflow")) {
                         Icon(Icons.Rounded.MoreVert, uiText("Veiksmai"))
@@ -160,9 +166,9 @@ internal fun DeviceCleanupDialog(
                         }, modifier = Modifier.testTag("cleanup_select_all"))
                         if (selecting) DropdownMenuItem(text = { LText(if (selectedOnly) "Rodyti visus" else "Rodyti pasirinktus") },
                             enabled = selected.isNotEmpty() || selectedOnly, onClick = { selectedOnly = !selectedOnly; menu = false })
-                        DropdownMenuItem(text = { LText("Pavadinimas") }, leadingIcon = { Icon(Icons.Rounded.Sort, null) },
+                        DropdownMenuItem(text = { LText("Pavadinimas") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null) },
                             onClick = { sort = CleanupSort.NAME; descending = false; menu = false }, modifier = Modifier.testTag("cleanup_sort_name"))
-                        DropdownMenuItem(text = { LText("Dydis") }, leadingIcon = { Icon(Icons.Rounded.Sort, null) },
+                        DropdownMenuItem(text = { LText("Dydis") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null) },
                             onClick = { sort = CleanupSort.SIZE; descending = true; menu = false }, modifier = Modifier.testTag("cleanup_sort_size"))
                         DropdownMenuItem(text = { LText(if (descending) "Didėjančiai" else "Mažėjančiai") },
                             onClick = { descending = !descending; if (sort == CleanupSort.DEFAULT) sort = CleanupSort.SIZE; menu = false })

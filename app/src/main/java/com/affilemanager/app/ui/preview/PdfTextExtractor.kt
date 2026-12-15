@@ -1,6 +1,6 @@
 package com.affilemanager.app.ui.preview
 
-import android.annotation.SuppressLint
+import com.affilemanager.app.core.StorageSpace
 import android.content.Context
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
@@ -48,8 +48,6 @@ private fun extractNativePdfPageText(
     }
 }
 
-// This is an app-private, bounded cache read. It must not evict unrelated user cache data.
-@SuppressLint("UsableSpace")
 internal fun extractPdfBoxPageText(
     context: Context,
     source: PreviewSource,
@@ -61,9 +59,9 @@ internal fun extractPdfBoxPageText(
     try {
         val sourceBytes = source.localFile?.length()?.also(PdfTextRules::requireSourceSize)
             ?: source.sizeBytes
-        val requiredBytes = (sourceBytes ?: PdfTextRules.MAX_SOURCE_BYTES)
-            .coerceAtMost(PdfTextRules.MAX_SOURCE_BYTES) + MIN_FREE_BYTES
-        require(scratchDirectory.usableSpace <= 0L || scratchDirectory.usableSpace >= requiredBytes) {
+        val requiredBytes = (sourceBytes?.takeIf { it >= 0 } ?: PdfTextRules.MAX_SOURCE_BYTES)
+            .coerceAtMost(PdfTextRules.MAX_SOURCE_BYTES)
+        require(StorageSpace.fits(StorageSpace.available(scratchDirectory), requiredBytes, MIN_FREE_BYTES)) {
             "Nepakanka vietos saugiai PDF darbo kopijai"
         }
         val memory = MemoryUsageSetting.setupMixed(MAX_MAIN_MEMORY_BYTES, MAX_SCRATCH_BYTES)

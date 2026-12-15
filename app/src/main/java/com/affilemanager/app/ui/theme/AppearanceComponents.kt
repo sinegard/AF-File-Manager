@@ -1,6 +1,7 @@
 package com.affilemanager.app.ui.theme
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -37,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
@@ -193,10 +196,19 @@ internal fun AfAlertDialog(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = fitsSystemWindows,
         )) {
+        // A wrap-content dialog on pre-R can resize itself on every new IME
+        // inset. Keep the window stable and resize only the centered card.
+        val legacyWindow = android.os.Build.VERSION.SDK_INT < 30
         BoxWithConstraints(
-            Modifier.then(if (fitsSystemWindows) Modifier else Modifier.systemBarsPadding()).imePadding(),
+            (if (legacyWindow) Modifier.fillMaxSize() else Modifier)
+                .then(if (fitsSystemWindows) Modifier else Modifier.systemBarsPadding()).imePadding(),
             contentAlignment = Alignment.Center,
         ) {
+            if (legacyWindow && properties.dismissOnClickOutside) {
+                Box(Modifier.matchParentSize().pointerInput(onDismissRequest) {
+                    detectTapGestures { onDismissRequest() }
+                })
+            }
             val maximumDialogHeight = maxHeight * .92f
             val density = LocalDensity.current
             val locale = LocalConfiguration.current.locales.toLanguageTags()

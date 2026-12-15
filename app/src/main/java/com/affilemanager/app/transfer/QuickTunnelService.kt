@@ -73,6 +73,15 @@ class QuickTunnelService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        generation.incrementAndGet()
+        cancelExpiry()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        process?.destroyForcibly()
+        QuickTunnelController.publishStopped()
+    }
+
     override fun onDestroy() {
         generation.incrementAndGet()
         cancelExpiry()
@@ -130,6 +139,10 @@ class QuickTunnelService : Service() {
                 }
                 .start()
             process = launched
+            if (generation.get() != run) {
+                launched.destroyForcibly()
+                return
+            }
             launched.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                 val iterator = lines.iterator()
                 while (generation.get() == run && iterator.hasNext()) {

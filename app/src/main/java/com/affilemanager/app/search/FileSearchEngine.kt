@@ -2,6 +2,8 @@ package com.affilemanager.app.search
 
 import com.affilemanager.app.core.FileSystemRules
 import com.affilemanager.app.cleanup.OldMediaRules
+import com.affilemanager.app.cleanup.TemporaryFileCandidate
+import com.affilemanager.app.cleanup.TemporaryFiles
 import com.affilemanager.app.data.LocalFileRepository
 import com.affilemanager.app.model.DuplicateGroup
 import com.affilemanager.app.model.DuplicateAnalysisResult
@@ -172,6 +174,7 @@ class FileSearchEngine(
             )
         }
         val walk = walk(roots) { file ->
+            if (Files.isSymbolicLink(file.toPath())) return@walk WalkAction.SKIP_CHILDREN
             if (file.isFile && file.length() > 0) {
                 if (candidates >= maxDuplicateCandidates) return@walk WalkAction.STOP
                 candidates += 1
@@ -215,6 +218,7 @@ class FileSearchEngine(
     suspend fun analyze(
         roots: List<String>,
         nowMillis: Long = System.currentTimeMillis(),
+        storageVolumes: List<String> = emptyList(),
         onProgress: (AnalysisProgress) -> Unit = {},
     ): StorageAnalysis = withContext(Dispatchers.IO) {
         var files = 0
@@ -241,6 +245,12 @@ class FileSearchEngine(
         val installerAndArchives = java.util.PriorityQueue<FileEntry>(compareBy { it.sizeBytes })
         val similarImageCandidates = java.util.PriorityQueue<FileEntry>(compareBy { it.sizeBytes })
         val oldMedia = java.util.PriorityQueue<FileEntry>(compareByDescending { it.modifiedAtMillis })
+        val temporaryOrder = compareByDescending<TemporaryFileCandidate> { it.entry.sizeBytes }.thenBy { it.entry.absolutePath }
+        val temporary = java.util.PriorityQueue(temporaryOrder.reversed())
+        var temporaryTruncated = false
+        val volumes = storageVolumes.take(MAX_ANALYSIS_ROOTS).mapNotNull { path ->
+            runCatching { File(path).canonicalFile.toPath() }.getOrNull()
+        }.distinct().sortedByDescending { it.nameCount }
         val emptyDirectories = mutableListOf<String>()
         val directoryBytes = mutableMapOf<String, Long>()
         val directoryFiles = mutableMapOf<String, Int>()
@@ -248,6 +258,7 @@ class FileSearchEngine(
         val typeFiles = mutableMapOf<EntryKind, Int>()
         val normalizedRoots = roots.map { File(it).canonicalFile }.distinctBy(File::getAbsolutePath)
         val walk = walk(roots) { file ->
+            if (Files.isSymbolicLink(file.toPath())) return@walk WalkAction.SKIP_CHILDREN
             if (file.isDirectory) {
                 directories += 1
                 directoryBytes.putIfAbsent(file.absolutePath, 0L)
@@ -258,6 +269,13 @@ class FileSearchEngine(
                 val fileBytes = file.length().coerceAtLeast(0)
                 bytes = saturatedAdd(bytes, fileBytes)
                 val entry = toEntry(file)
+                TemporaryFiles.inspect(entry, volumes, nowMillis)?.let { candidate ->
+                    temporary.add(candidate)
+                    if (temporary.size > TemporaryFiles.MAX_RESULTS) {
+                        temporary.remove()
+                        temporaryTruncated = true
+                    }
+                }
                 typeBytes[entry.kind] = saturatedAdd(typeBytes[entry.kind] ?: 0L, fileBytes)
                 typeFiles[entry.kind] = (typeFiles[entry.kind] ?: 0) + 1
                 val containingRoot = normalizedRoots
@@ -317,6 +335,8 @@ class FileSearchEngine(
             installerAndArchiveFiles = installerAndArchives.toList().sortedByDescending(FileEntry::sizeBytes),
             similarImageCandidates = similarImageCandidates.toList().sortedByDescending(FileEntry::sizeBytes),
             oldMediaFiles = oldMedia.toList().sortedBy(FileEntry::modifiedAtMillis),
+            temporaryFiles = temporary.sortedWith(temporaryOrder),
+            temporaryFilesTruncated = temporaryTruncated,
         )
     }
 

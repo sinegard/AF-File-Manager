@@ -104,6 +104,10 @@ class NearbyShareIssuesUiTest {
             automation.waitForIdle(250, 3_000)
             compose.onNodeWithTag("nearby_select_all").performClick()
             compose.onNodeWithTag("nearby_continue").assertTextContains("Next (240)")
+            val first = compose.onNodeWithText(prefix + "0000").assertIsSelected().fetchSemanticsNode().boundsInRoot
+            val second = compose.onNodeWithText(prefix + "0001").assertIsSelected().fetchSemanticsNode().boundsInRoot
+            assertTrue("Adjacent contact selections must not touch", first.bottom < second.top)
+            capture("nearby-contacts-selected")
             repeat(4) {
                 val expected = prefix + ((it + 1) * 240).toString().padStart(4, '0')
                 try {
@@ -113,6 +117,7 @@ class NearbyShareIssuesUiTest {
                     }
                     compose.onNodeWithTag("nearby_next_page").assertIsDisplayed().assertIsEnabled().performClick()
                     compose.waitUntil(15_000) { compose.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty() }
+                    if (it < 3) compose.onNodeWithTag("nearby_select_all").performClick()
                 } catch (failure: Throwable) {
                     capture("nearby-contacts-paging-failure-$it")
                     val direct = runBlocking { vm.loadNearbyContacts((it + 1) * 240, prefix).getOrThrow() }
@@ -124,13 +129,39 @@ class NearbyShareIssuesUiTest {
             }
             compose.onNodeWithTag("nearby_next_page").assertIsNotEnabled()
             compose.onNodeWithTag("nearby_select_all").performClick()
-            compose.onNodeWithTag("nearby_continue").assertTextContains("Next (285)")
+            compose.onNodeWithTag("nearby_continue").assertTextContains("Next (1005)")
             compose.onNodeWithTag("nearby_contacts").performScrollToNode(hasText(prefix + "1004"))
             compose.onNodeWithText(prefix + "1004").assertIsDisplayed()
             compose.onNodeWithTag("nearby_search").performTextReplacement(prefix + "1004")
-            compose.waitUntil(15_000) { compose.onAllNodesWithText(prefix + "1004").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("nearby_continue").assertTextContains("Next (285)")
+            val last = hasText(prefix + "1004") and hasAnyAncestor(hasTestTag("nearby_contacts"))
+            compose.waitUntil(15_000) { compose.onAllNodes(last).fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("nearby_continue").assertTextContains("Next (1005)")
+            compose.onNode(last).assertIsSelected().performClick()
+            compose.onNodeWithTag("nearby_continue").assertTextContains("Next (1004)")
+            compose.onNode(last).assertIsNotSelected().performTouchInput { longClick() }
+            compose.onNodeWithTag("nearby_continue").assertTextContains("Next (1005)")
             capture("nearby-contacts-after-1000")
+            runBlocking {
+                val contacts = buildList {
+                    var offset: Int? = 0
+                    while (offset != null) {
+                        val page = vm.loadNearbyContacts(offset, prefix).getOrThrow()
+                        addAll(page.contacts)
+                        offset = page.nextOffset
+                    }
+                }
+                assertEquals(1_005, contacts.size)
+                val prepared = vm.prepareNearbyTransferContacts(contacts).getOrThrow()
+                try {
+                    assertEquals(1_005, prepared.paths.distinct().size)
+                    for (path in prepared.paths) {
+                        val file = File(path)
+                        assertTrue(file.extension == "vcf" && file.readText().contains("BEGIN:VCARD"))
+                    }
+                } finally {
+                    app.graph.nearbySources.discard(prepared)
+                }
+            }
         } finally {
             store.clear()
             ids.chunked(200).forEach { chunk ->

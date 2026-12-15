@@ -21,6 +21,8 @@ data class TransferFileProgress(
     val notAttempted: Boolean = false,
     /** Receiver-local name after keep-both publication, absent from the wire manifest. */
     val savedName: String? = null,
+    /** Receiver-side attribution from the approved connection, never from a manifest. */
+    val senderName: String? = null,
 ) {
     val name: String get() = relativePath.substringAfterLast('/')
 }
@@ -116,7 +118,7 @@ internal class NearbyReceiveFiles(private val maximumConcurrentUploads: Int = 1)
     @Synchronized fun totals(): Totals = Totals(batches.values.sumOf { it.receivedBytes },
         batches.values.sumOf { it.totalBytes }, batches.values.all { it.pending == 0 }, batches.values.sumOf { it.files.size })
 
-    @Synchronized fun announce(files: List<TransferFileProgress>, id: String? = null): List<TransferFileProgress> {
+    @Synchronized fun announce(files: List<TransferFileProgress>, id: String? = null, senderName: String? = null): List<TransferFileProgress> {
         if (id != null) require(id.length == 36 && runCatching { java.util.UUID.fromString(id).toString() == id }.getOrDefault(false)) { "Gavimo sesija nepatvirtinta" }
         batches[id]?.let { current ->
             // An HTTP retry after a lost acknowledgement must not reset progress.
@@ -140,7 +142,7 @@ internal class NearbyReceiveFiles(private val maximumConcurrentUploads: Int = 1)
         }
         NearbyTransferMemory.requireAvailable(batches.values.sumOf { it.files.size } + files.size,
             batches.values.sumOf { it.pathCharacters } + pathCharacters)
-        batches[id] = Batch(files.mapTo(ArrayList(files.size)) { it.copy(batchId = id.orEmpty()) })
+        batches[id] = Batch(files.mapTo(ArrayList(files.size)) { it.copy(batchId = id.orEmpty(), senderName = senderName) })
         if (id != null) seenBatches.add(id)
         return snapshot()
     }
@@ -184,7 +186,7 @@ internal class NearbyReceiveFiles(private val maximumConcurrentUploads: Int = 1)
         val next = if (previous.status == TransferFileStatus.CANCELLED && item.status != TransferFileStatus.COMPLETED) {
             item.copy(status = TransferFileStatus.CANCELLED)
         } else item
-        batch.replace(index - 1, next.copy(batchId = id.orEmpty()))
+        batch.replace(index - 1, next.copy(batchId = id.orEmpty(), senderName = next.senderName ?: previous.senderName))
     }
 
     @Synchronized fun cancel(id: String?): List<TransferFileProgress> {

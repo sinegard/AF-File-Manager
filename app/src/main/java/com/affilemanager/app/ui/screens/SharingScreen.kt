@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
 import com.affilemanager.app.ui.components.CanonicalPathText
 import com.affilemanager.app.ui.components.AfActionRow
 
@@ -195,14 +196,9 @@ fun SharingScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
                 onReceiverAvatarChange = { uri ->
                     viewModel.updateShareScreenPreferences { it.copy(receiverAvatarUri = uri) }
                 },
-                receivePathHistory = preferences.nearbyPathHistory,
-                onReceivePathChange = { path ->
-                    viewModel.updateShareScreenPreferences { it.withNearbyReceivePath(path) }
-                },
                 lanState = transfer,
                 incomingShare = incomingShare,
                 onIncomingShareConsumed = viewModel::consumeIncomingShare,
-                onChooseReceiveDirectory = { pickerProtocol = null; pickerStartPath = preferences.nearbyReceivePath },
                 receiverName = preferences.receiverName,
                 groupName = preferences.groupName,
                 groupAvatarUri = preferences.groupAvatarUri,
@@ -223,13 +219,13 @@ fun SharingScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
         if (nearbyPeer == null && (running || visibleProtocols.isNotEmpty())) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (LanTransferProtocol.WEB in visibleProtocols || running && protocol == LanTransferProtocol.WEB) protocolChip("Web", LanTransferProtocol.WEB, protocol, !running) { selected ->
+                if (LanTransferProtocol.WEB in visibleProtocols || running && protocol == LanTransferProtocol.WEB) ProtocolChip("Web", LanTransferProtocol.WEB, protocol, !running) { selected ->
                     viewModel.updateShareScreenPreferences { it.copy(protocol = selected) }
                 }
-                if (LanTransferProtocol.FTP in visibleProtocols || running && protocol == LanTransferProtocol.FTP) protocolChip("FTP", LanTransferProtocol.FTP, protocol, !running) { selected ->
+                if (LanTransferProtocol.FTP in visibleProtocols || running && protocol == LanTransferProtocol.FTP) ProtocolChip("FTP", LanTransferProtocol.FTP, protocol, !running) { selected ->
                     viewModel.updateShareScreenPreferences { it.copy(protocol = selected) }
                 }
-                if (LanTransferProtocol.WEBDAV in visibleProtocols || running && protocol == LanTransferProtocol.WEBDAV) protocolChip("WebDAV", LanTransferProtocol.WEBDAV, protocol, !running) { selected ->
+                if (LanTransferProtocol.WEBDAV in visibleProtocols || running && protocol == LanTransferProtocol.WEBDAV) ProtocolChip("WebDAV", LanTransferProtocol.WEBDAV, protocol, !running) { selected ->
                     viewModel.updateShareScreenPreferences { it.copy(protocol = selected) }
                 }
             }
@@ -505,7 +501,7 @@ internal fun SharedFolderPickerDialog(
     var directories by remember(initialPath) { mutableStateOf<List<FileEntry>>(emptyList()) }
     var loading by remember(initialPath) { mutableStateOf(true) }
     var error by remember(initialPath) { mutableStateOf<String?>(null) }
-    var refreshToken by remember(initialPath) { mutableStateOf(0) }
+    var refreshToken by remember(initialPath) { mutableIntStateOf(0) }
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var pickerMenu by remember { mutableStateOf(false) }
@@ -621,7 +617,7 @@ internal fun SharedFolderPickerDialog(
 }
 
 @Composable
-private fun protocolChip(
+private fun ProtocolChip(
     label: String,
     value: LanTransferProtocol,
     selected: LanTransferProtocol,

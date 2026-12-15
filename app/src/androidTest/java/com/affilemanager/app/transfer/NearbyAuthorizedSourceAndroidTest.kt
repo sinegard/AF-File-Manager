@@ -59,8 +59,8 @@ internal suspend fun sendNearbyFixture(app: AFFileManagerApplication, prepared: 
                                       destination: File, expected: NearbyTransferStatus = NearbyTransferStatus.COMPLETED) {
     val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
         .first { it is Inet4Address && it.isSiteLocalAddress }
-    LanHttpServer(destination, address, requestedCode = "12345678").use { server ->
-        val session = server.start()
+    LanHttpServer(destination, address, requireSenderApproval = true, requestedCode = "12345678").use { server ->
+        val session = server.startApprovedFixture()
         NearbyTransferController.connection.clear(); NearbyTransferController.clearFinished()
         NearbyTransferController.start(app, NearbyPairing.create(session.address, session.port, session.code, "Owned test receiver"), prepared)
         val result = withTimeout(60_000) {

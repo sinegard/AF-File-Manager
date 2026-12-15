@@ -14,7 +14,8 @@ internal object NearbyLoginClient {
 
     fun login(client: OkHttpClient, pairing: NearbyPairing, name: String,
               checkCancelled: () -> Unit = {}, onCall: (Call) -> Unit = {}, onWaiting: () -> Unit = {}): Accepted {
-        val base = "http://${pairing.host}:${pairing.port}"
+        val base = pairing.endpoint
+        val secure = NearbyTls.client(client, pairing.code)
         val safeName = name.filterNot { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
             .take(64).ifBlank { "AF File Manager" }
         var ticket: String? = null
@@ -31,7 +32,7 @@ internal object NearbyLoginClient {
                     .post(if (ticket == null) FormBody.Builder().add("code", pairing.code)
                         .add("client", NearbySenderApproval.clientId()).add("name", safeName).build() else FormBody.Builder().build())
                     .build()
-                val call = client.newCall(request).also { it.timeout().timeout(15, TimeUnit.SECONDS); onCall(it) }
+                val call = secure.newCall(request).also { it.timeout().timeout(15, TimeUnit.SECONDS); onCall(it) }
                 call.execute().use { response ->
                     checkCancelled()
                     when (response.code) {
@@ -70,7 +71,7 @@ internal object NearbyLoginClient {
                 try { runCatching {
                     val cancel = Request.Builder().url("$base/nearby/approval/cancel")
                         .header("X-AF-Approval-Request", ticket).post(FormBody.Builder().build()).build()
-                    client.newCall(cancel).also { it.timeout().timeout(2, TimeUnit.SECONDS) }.execute().close()
+                    secure.newCall(cancel).also { it.timeout().timeout(2, TimeUnit.SECONDS) }.execute().close()
                 } } finally { if (interrupted) Thread.currentThread().interrupt() }
             }
         }

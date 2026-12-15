@@ -3,6 +3,7 @@ package com.affilemanager.app.transfer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
@@ -26,6 +27,7 @@ import com.affilemanager.app.network.WebDavRemoteClient
 
 @RunWith(AndroidJUnit4::class)
 class LanTransferServiceTest {
+    private var phoneTls: javax.net.ssl.SSLSocketFactory? = null
     @Test
     fun foregroundServiceStartsAuthenticatesAndStopsOnPrivateEmulatorNetwork() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -71,6 +73,7 @@ class LanTransferServiceTest {
                 rootPath = root.absolutePath,
                 durationMinutes = 1,
                 groupMode = true,
+                phoneReceiver = true,
                 receiverName = "Organizer",
                 groupName = "Test group",
             )
@@ -79,23 +82,22 @@ class LanTransferServiceTest {
             assertTrue(running.groupMode)
             val uri = URI(requireNotNull(running.url))
 
-            fun login(): String {
-                val body = "code=${running.code}"
-                val response = request(
-                    uri.host,
-                    uri.port,
-                    "POST /login HTTP/1.1\r\nHost: ${uri.host}\r\nContent-Length: ${body.length}\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n$body",
-                )
-                assertTrue(response.startsWith("HTTP/1.1 200"))
-                return response.lineSequence().first { it.startsWith("Set-Cookie:") }
-                    .substringAfter("Set-Cookie:").substringBefore(';').trim()
+            val pairing = NearbyPairing.create(uri.host, uri.port, requireNotNull(running.code))
+            val client = okhttp3.OkHttpClient()
+            phoneTls = NearbyTls.client(client, pairing.code).sslSocketFactory
+            suspend fun login(): String = kotlinx.coroutines.coroutineScope {
+                val pending = async(kotlinx.coroutines.Dispatchers.IO) {
+                    NearbyLoginClient.login(client, pairing, "Group member").cookie
+                }
+                val current = awaitState { it.pendingSenders.isNotEmpty() }
+                LanTransferController.decideSender(context, current.receiveSessionId!!, current.pendingSenders.single().id, true)
+                pending.await()
             }
-
             val firstCookie = login()
             val secondCookie = login()
             assertFalse("Group devices need independent authenticated sessions", firstCookie == secondCookie)
-            val first = NearbyPairing.create(uri.host, 30_101, "11111111", "Phone one")
-            val second = NearbyPairing.create(uri.host, 30_102, "22222222", "Phone two")
+            val first = NearbyPairing.create(uri.host, 30_101, "11111111." + "A".repeat(43), "Phone one")
+            val second = NearbyPairing.create(uri.host, 30_102, "22222222." + "A".repeat(43), "Phone two")
             listOf(firstCookie to first, secondCookie to second).forEach { (cookie, peer) ->
                 val body = peer.encoded()
                 val joined = request(
@@ -127,7 +129,7 @@ class LanTransferServiceTest {
             // Both fixtures share an IP, but only the selected device is blocked.
             assertTrue(message(secondCookie, "second fixture").startsWith("HTTP/1.1 200"))
             assertTrue(NearbyChatController.state.value.messages.any { it.body == "second fixture" && it.senderName == second.receiverName })
-            assertTrue(request(uri.host, uri.port, "GET / HTTP/1.1\r\nHost: ${uri.host}\r\nCookie: $firstCookie\r\n\r\n").startsWith("HTTP/1.1 200"))
+            assertTrue(request(uri.host, uri.port, "GET /nearby/group/members HTTP/1.1\r\nHost: ${uri.host}\r\nCookie: $firstCookie\r\n\r\n").startsWith("HTTP/1.1 200"))
             LanTransferController.setGroupMessagesBlocked(context, first, false)
             kotlinx.coroutines.withTimeout(5_000) {
                 while (NearbyGroupController.state.value.members.any { it.pairing == first && it.messagesBlocked }) delay(25)
@@ -241,7 +243,7 @@ class LanTransferServiceTest {
         error("LAN paslaugos būsena nepasikeitė laiku: ${LanTransferController.state.value}")
     }
 
-    private fun request(host: String, port: Int, request: String): String = Socket(host, port).use { socket ->
+    private fun request(host: String, port: Int, request: String): String = (phoneTls?.createSocket(host, port) ?: Socket(host, port)).use { socket ->
         socket.soTimeout = 5_000
         socket.getOutputStream().write(request.toByteArray(StandardCharsets.UTF_8))
         socket.getOutputStream().flush()

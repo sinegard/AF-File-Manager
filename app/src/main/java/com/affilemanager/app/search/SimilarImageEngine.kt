@@ -1,5 +1,7 @@
 package com.affilemanager.app.search
 
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.affilemanager.app.model.FileEntry
@@ -80,13 +82,13 @@ class SimilarImageEngine {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }) ?: return null
         return try {
-            val scaled = Bitmap.createScaledBitmap(decoded, HASH_WIDTH, HASH_HEIGHT, true)
+            val scaled = decoded.scale(HASH_WIDTH, HASH_HEIGHT, true)
             try {
                 var hash = 0L
                 var bit = 0
                 for (y in 0 until HASH_HEIGHT) {
                     for (x in 0 until HASH_WIDTH - 1) {
-                        if (luminance(scaled.getPixel(x, y)) > luminance(scaled.getPixel(x + 1, y))) {
+                        if (luminance(scaled[x, y]) > luminance(scaled[x + 1, y])) {
                             hash = hash or (1L shl bit)
                         }
                         bit += 1

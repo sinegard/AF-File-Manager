@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">Taal</string>
-    <string name="language_description">Die venster verfris na \'n verandering.</string>
-    <string name="language_english">Engels</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">Maak oop “%1$s” met</string>
     <string name="edit_with_chooser_title">Bewerk “%1$s” met</string>
     <string name="share_file_chooser_title">Deel lêer</string>
@@ -12,11 +8,11 @@
     <string name="lan_transfer_channel_name">Plaaslike netwerk lêer oordrag</string>
     <string name="lan_transfer_channel_description">Wys net terwyl jy voer LAN lêer oordrag</string>
     <string name="lan_transfer_starting_title">AF File Manager LAN oordrag</string>
-    <string name="lan_transfer_starting_text">Begin bediener...</string>
+    <string name="lan_transfer_starting_text">Begin bediener…</string>
     <string name="lan_transfer_running_title">AF File Manager LAN oordrag loop</string>
     <string name="nearby_transfer_channel_name">Binne-afgeleë telefoon oordrag</string>
     <string name="nearby_transfer_notification_title">AF File Manager telefoon oordrag</string>
-    <string name="nearby_transfer_starting_text">Berei die oordrag voor...</string>
+    <string name="nearby_transfer_starting_text">Berei die oordrag voor…</string>
     <string name="terminal_channel_name">Aktiewe terminale</string>
     <string name="terminal_channel_description">Hou \'n oop telefoon of bediener terminale loop in die agtergrond</string>
     <string name="terminal_notification_title">AF File Manager terminale</string>

@@ -28,7 +28,7 @@ data class NearbyGroupInvite(
     val groupName: String = "AF group",
 ) {
     fun encoded(): String = buildString {
-        append(NearbyPairing.SCHEME).append("://group?")
+        append(NearbyPairing.SCHEME).append("://group-tls?")
         append("host=").append(encode(organizer.host))
         append("&port=").append(organizer.port)
         append("&code=").append(encode(organizer.code))
@@ -43,7 +43,7 @@ data class NearbyGroupInvite(
             val normalized = payload.trim()
             require(normalized.length in 1..NearbyPairing.MAX_PAYLOAD_LENGTH) { "Netinkamas grupės kodas" }
             val uri = URI(normalized)
-            require(uri.scheme == NearbyPairing.SCHEME && uri.host == "group" && uri.fragment == null && uri.userInfo == null) {
+            require(uri.scheme == NearbyPairing.SCHEME && uri.host == "group-tls" && uri.fragment == null && uri.userInfo == null) {
                 "Tai nėra AF grupės kodas"
             }
             val query = uri.rawQuery.orEmpty().split('&').take(10).associate { part ->
@@ -322,6 +322,7 @@ object NearbyGroupController {
                     synchronized(this@NearbyGroupController) {
                       if (generation != activeGeneration) return@launch
                       val current = _state.value
+                      if (current.banner !== banner) NearbyTransferHistoryController.updateGroupBanner(banner)
                       _state.value = current.copy(
                         status = NearbyGroupStatus.JOINED,
                         members = members,
@@ -396,7 +397,7 @@ object NearbyGroupController {
     private fun postPairing(organizer: NearbyPairing, cookie: String, path: String, pairing: NearbyPairing) {
         val body = pairing.encoded().toByteArray(StandardCharsets.UTF_8).toRequestBody(null)
         val request = Request.Builder().url(url(organizer, path)).header("Cookie", cookie).post(body).build()
-        client.newCall(request).execute().use { response ->
+        NearbyTls.client(client, organizer.code).newCall(request).execute().use { response ->
             if (response.code == 403 && response.header("X-AF-Group-State") == "removed") throw GroupMemberRemovedException()
             require(response.code == 200) { "Grupės ryšys atmestas (HTTP ${response.code})" }
         }
@@ -404,7 +405,7 @@ object NearbyGroupController {
 
     private fun loadMembers(organizer: NearbyPairing, cookie: String): Triple<List<NearbyGroupMember>, String?, Boolean> {
         val request = Request.Builder().url(url(organizer, "/nearby/group/members")).header("Cookie", cookie).get().build()
-        return client.newCall(request).execute().use { response ->
+        return NearbyTls.client(client, organizer.code).newCall(request).execute().use { response ->
             if (response.code == 403 && response.header("X-AF-Group-State") == "removed") throw GroupMemberRemovedException()
             require(response.code == 200) { "Grupės sąrašo gauti nepavyko (HTTP ${response.code})" }
             val body = requireNotNull(response.body)
@@ -427,15 +428,15 @@ object NearbyGroupController {
         }
     }
 
-    private fun url(pairing: NearbyPairing, path: String): String = "http://${pairing.host}:${pairing.port}$path"
+    private fun url(pairing: NearbyPairing, path: String): String = "${pairing.endpoint}$path"
 
     private class GroupMemberRemovedException : IllegalStateException()
 
     private fun loadBanner(pairing: NearbyPairing, activeCookie: String, highQuality: Boolean): ByteArray? {
         val path = if (highQuality) "banner-v2" else "banner"
         val limit = if (highQuality) NearbyGroupBanner.HIGH_MAX_BYTES else NearbyGroupBanner.MAX_BYTES
-        val request = Request.Builder().url("http://${pairing.host}:${pairing.port}/nearby/group/$path").header("Cookie", activeCookie).build()
-        return client.newCall(request).execute().use { response ->
+        val request = Request.Builder().url("${pairing.endpoint}/nearby/group/$path").header("Cookie", activeCookie).build()
+        return NearbyTls.client(client, pairing.code).newCall(request).execute().use { response ->
             if (response.code == 404) return@use null
             require(response.isSuccessful && response.header("Content-Type")?.substringBefore(';') == "image/jpeg") { "Grupės paveikslėlio gauti nepavyko" }
             val body = requireNotNull(response.body)

@@ -14,22 +14,24 @@ import java.util.concurrent.TimeUnit
 
 /** Real TCP receiver regressions: errors retain their category without exposing private data. */
 class Issue215ReceiverDiagnosticTest {
+    private lateinit var link: ApprovedTestLink
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun anOpenPartialUploadRemainsRecoverableAfterTheOldFourPollWindow() {
         val root = temporary.newFolder("withheld-body")
         val updates = CopyOnWriteArrayList<LanUploadProgress>()
         val started = CountDownLatch(1)
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678", onUploadProgress = {
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678", onUploadProgress = {
             updates += it
             if (it.files.any { row -> row.status == TransferFileStatus.TRANSFERRING }) started.countDown()
         }).use { server ->
-            val port = server.start().port
+            link = ApprovedTestLink(server)
+            val port = link.port
             val cookie = login(port)
             val id = UUID.randomUUID().toString()
             val manifest = NearbyTransferManifest.encode(listOf(TransferFileProgress("video.mp4", 5L * 1_048_576)))
             assertTrue(post(port, "/nearby/manifest", cookie, id, manifest).startsWith("HTTP/1.1 200"))
-            Socket(InetAddress.getLoopbackAddress(), port).use { upload ->
+            link.connected().use { upload ->
                 upload.soTimeout = 5_000
                 upload.getOutputStream().write(("POST /upload?name=video.mp4 HTTP/1.1\r\nHost: localhost\r\n" +
                     "Cookie: $cookie\r\nX-AF-Batch-ID: $id\r\nContent-Length: 5242880\r\n\r\n").toByteArray())
@@ -64,14 +66,15 @@ class Issue215ReceiverDiagnosticTest {
         val root = temporary.newFolder("storage-race")
         val updates = CopyOnWriteArrayList<LanUploadProgress>()
         val events = CopyOnWriteArrayList<TransferDiagnosticEvent>()
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678",
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678",
             diagnosticsEnabled = { true }, onDiagnostic = { events += it }, onUploadProgress = {
             updates += it
             if (it.files.any { row -> row.status == TransferFileStatus.TRANSFERRING } && !root.resolve("video.mp4").exists()) {
                 root.resolve("video.mp4").writeText("concurrent original must remain")
             }
         }).use { server ->
-            val port = server.start().port
+            link = ApprovedTestLink(server)
+            val port = link.port
             val cookie = login(port)
             val id = UUID.randomUUID().toString()
             val body = ByteArray(1024)
@@ -97,9 +100,10 @@ class Issue215ReceiverDiagnosticTest {
     @Test fun failureAfterCommitReturns500WithoutUndoingTheWrittenFile() {
         val root = temporary.newFolder("after-commit")
         val updates = CopyOnWriteArrayList<LanUploadProgress>()
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678",
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678",
             onUploadProgress = { updates += it }, onMutation = { throw IOException("injected post-commit failure") }).use { server ->
-            val port = server.start().port
+            link = ApprovedTestLink(server)
+            val port = link.port
             val cookie = login(port)
             val id = UUID.randomUUID().toString()
             val body = ByteArray(1024) { (it % 251).toByte() }
@@ -117,12 +121,13 @@ class Issue215ReceiverDiagnosticTest {
         val root = temporary.newFolder("notification-failure")
         val events = CopyOnWriteArrayList<TransferDiagnosticEvent>()
         val reject = java.util.concurrent.atomic.AtomicBoolean(true)
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678",
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678",
             diagnosticsEnabled = { true }, onDiagnostic = { events += it }, onUploadProgress = {
                 if (reject.get() && it.files.any { file -> file.status == TransferFileStatus.TRANSFERRING })
                     throw IOException("private video.mp4 path=/private/session password=secret")
             }).use { server ->
-            val port = server.start().port
+            link = ApprovedTestLink(server)
+            val port = link.port
             val cookie = login(port)
             val id = UUID.randomUUID().toString()
             val body = ByteArray(1024)
@@ -147,9 +152,10 @@ class Issue215ReceiverDiagnosticTest {
     @Test fun disabledDiagnosticsDoNotRunTheDiagnosticCallbackOnEitherSuccessOrFailure() {
         val root = temporary.newFolder("diagnostics-off")
         val calls = java.util.concurrent.atomic.AtomicInteger()
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678",
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678",
             onDiagnostic = { calls.incrementAndGet(); error("disabled diagnostics must not run") }).use { server ->
-            val port = server.start().port
+            link = ApprovedTestLink(server)
+            val port = link.port
             val cookie = login(port)
             assertTrue(post(port, "/upload?name=video.mp4", cookie, UUID.randomUUID().toString(), byteArrayOf(1))
                 .startsWith("HTTP/1.1 400")) // Unknown batch is rejected, not implicitly authorized.
@@ -162,15 +168,15 @@ class Issue215ReceiverDiagnosticTest {
         }
     }
 
-    private fun login(port: Int): String = request(port,
-        "POST /login HTTP/1.1\r\nHost: localhost\r\nContent-Length: 13\r\n\r\ncode=12345678")
-        .lineSequence().first { it.startsWith("Set-Cookie:") }.substringAfter(": ").substringBefore(';')
-
+    private fun login(port: Int): String {
+        check(port == link.port)
+        return link.cookie()
+    }
     private fun post(port: Int, path: String, cookie: String, id: String, body: ByteArray): String = request(port,
         "POST $path HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\nX-AF-Batch-ID: $id\r\nContent-Length: ${body.size}\r\n\r\n", body)
 
     private fun request(port: Int, headers: String, body: ByteArray = byteArrayOf()): String =
-        Socket(InetAddress.getLoopbackAddress(), port).use { socket ->
+        link.connected().use { socket ->
             socket.soTimeout = 8_000
             socket.getOutputStream().write(headers.toByteArray())
             socket.getOutputStream().write(body)

@@ -18,7 +18,7 @@ class NearbyContactPagingTest {
             var offset: Int? = 0
             var pages = 0
             while (offset != null) {
-                val page = app.graph.nearbySources.readContactPage(cursor, offset!!)
+                val page = app.graph.nearbySources.readContactPage(cursor, offset)
                 assertFalse(page.truncated)
                 assertTrue(page.contacts.size <= NearbySourcePreparer.CONTACT_PAGE_ROWS)
                 assertTrue(read.addAll(page.contacts.map { it.lookupKey }))

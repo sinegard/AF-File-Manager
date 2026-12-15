@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.screens
 
+import androidx.compose.runtime.mutableLongStateOf
 import com.affilemanager.app.ui.components.BrowserAction
 import com.affilemanager.app.ui.components.BrowserActionIconButton
 import com.affilemanager.app.ui.components.BrowserActionMenuItem
@@ -184,7 +185,7 @@ private fun FileCategoryBrowserContent(state: FileCategoryUiState, viewModel: Ma
     val gridState = rememberLazyGridState()
 
     var lastTopRequest by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(state.scrollToTopRequest)
+        mutableLongStateOf(state.scrollToTopRequest)
     }
     LaunchedEffect(state.category, state.scrollToTopRequest) {
         if (lastTopRequest != state.scrollToTopRequest) {

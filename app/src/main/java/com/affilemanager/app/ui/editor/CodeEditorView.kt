@@ -99,6 +99,16 @@ class CodeEditorView(context: Context) : LinearLayout(context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val history = EditorHistory(maximumStoredBytes = 16 * 1_024 * 1_024)
     private val editor = object : AppCompatEditText(context) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            // Let EditText own clicks, scrolling and selection handles. Observe the
+            // final cursor only after the platform has handled the gesture.
+            val handled = super.dispatchTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                post { if (!disposed) notifyCursor() }
+            }
+            return handled
+        }
+
         override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
             if (event.action == KeyEvent.ACTION_DOWN && event.isCtrlPressed && handleEditorKey(keyCode, event)) return true
             return super.onKeyPreIme(keyCode, event)
@@ -113,7 +123,7 @@ class CodeEditorView(context: Context) : LinearLayout(context) {
             else -> super.onTextContextMenuItem(id)
         }
     }
-    private val gutter = LineNumberView(context, editor)
+    private val gutter = LineNumberView(context)
     private var colors = defaultColors()
     private var language = EditorLanguage.PLAIN_TEXT
     private var wordWrapEnabled = true
@@ -172,12 +182,6 @@ class CodeEditorView(context: Context) : LinearLayout(context) {
         editor.setTextColor(colors.foreground)
         editor.setOnKeyListener { _, keyCode, event ->
             event.action == KeyEvent.ACTION_DOWN && handleEditorKey(keyCode, event)
-        }
-        editor.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                editor.post { if (!disposed) notifyCursor() }
-            }
-            false
         }
         editor.onFocusChangeListener = View.OnFocusChangeListener { _, _ -> notifyCursor() }
         editor.setOnScrollChangeListener { _, _, _, _, _ -> gutter.invalidate() }
@@ -550,44 +554,39 @@ class CodeEditorView(context: Context) : LinearLayout(context) {
         const val HIGHLIGHT_DELAY_MS = 140L
         const val MAX_VISIBLE_SEARCH_HIGHLIGHTS = 2_000
     }
-}
 
-private class LineNumberView(
-    context: Context,
-    private val editor: AppCompatEditText,
-) : View(context) {
-    var lineStarts: IntArray = intArrayOf(0)
-    var gutterBackgroundColor: Int = 0xFFF2F3F5.toInt()
-    var foregroundColor: Int = 0xFF6B7280.toInt()
-    var textSizePx: Float = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_SP,
-        12f,
-        resources.displayMetrics,
-    )
+    private inner class LineNumberView(context: Context) : View(context) {
+        var lineStarts: IntArray = intArrayOf(0)
+        var gutterBackgroundColor: Int = 0xFFF2F3F5.toInt()
+        var foregroundColor: Int = 0xFF6B7280.toInt()
+        var textSizePx: Float = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            12f,
+            resources.displayMetrics,
+        )
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.MONOSPACE
-        textAlign = Paint.Align.RIGHT
-    }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.RIGHT
+        }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawColor(gutterBackgroundColor)
-        val layout = editor.layout ?: return
-        if (layout.lineCount <= 0 || lineStarts.isEmpty()) return
-        paint.color = foregroundColor
-        paint.textSize = textSizePx
-        val firstVisualLine = layout.getLineForVertical((editor.scrollY - editor.totalPaddingTop).coerceAtLeast(0))
-        val lastVisualLine = layout.getLineForVertical(editor.scrollY + editor.height)
-        val text = editor.text ?: return
-        for (visualLine in firstVisualLine..lastVisualLine.coerceAtMost(layout.lineCount - 1)) {
-            val offset = layout.getLineStart(visualLine).coerceIn(0, text.length)
-            val logicalLine = lineStarts.binarySearch(offset)
-            if (logicalLine < 0) continue
-            val baseline = editor.totalPaddingTop + layout.getLineBaseline(visualLine) - editor.scrollY
-            canvas.drawText((logicalLine + 1).toString(), width - dp(8).toFloat(), baseline.toFloat(), paint)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            canvas.drawColor(gutterBackgroundColor)
+            val layout = editor.layout ?: return
+            if (layout.lineCount <= 0 || lineStarts.isEmpty()) return
+            paint.color = foregroundColor
+            paint.textSize = textSizePx
+            val firstVisualLine = layout.getLineForVertical((editor.scrollY - editor.totalPaddingTop).coerceAtLeast(0))
+            val lastVisualLine = layout.getLineForVertical(editor.scrollY + editor.height)
+            val text = editor.text ?: return
+            for (visualLine in firstVisualLine..lastVisualLine.coerceAtMost(layout.lineCount - 1)) {
+                val offset = layout.getLineStart(visualLine).coerceIn(0, text.length)
+                val logicalLine = lineStarts.binarySearch(offset)
+                if (logicalLine < 0) continue
+                val baseline = editor.totalPaddingTop + layout.getLineBaseline(visualLine) - editor.scrollY
+                canvas.drawText((logicalLine + 1).toString(), width - dp(8).toFloat(), baseline.toFloat(), paint)
+            }
         }
     }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

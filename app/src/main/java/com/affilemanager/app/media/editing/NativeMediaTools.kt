@@ -1,5 +1,7 @@
 package com.affilemanager.app.media.editing
 
+import com.affilemanager.app.core.StorageSpace
+
 import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
@@ -141,7 +143,7 @@ internal class NativeMediaTools(private val context: Context, private val worksp
         val snapshot=runCatching {status.useLines {it.take(128).joinToString("\n").take(32768)}}.getOrNull()
         val rss=NativeMemoryObservation.rss(snapshot,process.isAlive,elapsedMs,phase)
         if (rss!=null && rss > MAX_RSS_KIB) throw NativeMediaFailure("AF_MEDIA_MEMORY_LIMIT", phase)
-        if (workspace.directory.usableSpace < EditLimits.MIN_FREE_BYTES) throw NativeMediaFailure("AF_MEDIA_DISK_LIMIT", phase)
+        if (!StorageSpace.fits(StorageSpace.available(workspace.directory), 0L, EditLimits.MIN_FREE_BYTES)) throw NativeMediaFailure("AF_MEDIA_DISK_LIMIT", phase)
     }
 }
 

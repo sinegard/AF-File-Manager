@@ -41,6 +41,27 @@ import org.junit.Test
 import java.io.File
 
 class NearbyTransferDetailsTest {
+    @Test fun historyKeepsBothGroupSendersInTheListAndGrid() {
+        val group = NearbyTransferHistorySession("g", "Group", 1, 2, groupName = "Group",
+            totalFileCount = 2, totalBytes = 2,
+            files = listOf("Ana", "Ben").map { name ->
+                NearbyTransferHistoryFile(name, "$name.txt", 1, 1, TransferFileStatus.COMPLETED, false, senderName = name)
+            })
+        compose.setContent { MaterialTheme {
+            NearbyTransferHistoryDialog(listOf(group), null, {}, {}, {})
+        } }
+        compose.onNodeWithTag("nearby_history_avatar_g").assertIsDisplayed()
+        compose.onNodeWithText("Group").performClick()
+        repeat(2) { layout ->
+            if (layout == 1) compose.onNodeWithTag("nearby_files_view_toggle").performClick()
+            compose.onNodeWithTag("nearby_transfer_files").performScrollToNode(hasText("Ana"))
+            compose.onNodeWithText("Ana").assertIsDisplayed()
+            compose.onNodeWithTag("nearby_transfer_files").performScrollToNode(hasText("Ben"))
+            compose.onNodeWithText("Ben").assertIsDisplayed()
+            compose.onNodeWithText("Group").assertDoesNotExist()
+        }
+    }
+
     @Test fun folderDrilldownRetainsOriginalRowIndexAndStopsOnlyTheSelectedFile() {
         val files = listOf(
             TransferFileProgress("outside.txt", 1, batchId = "a"),
@@ -82,7 +103,7 @@ class NearbyTransferDetailsTest {
             compose.runOnIdle {
                 state.value = com.affilemanager.app.transfer.LanTransferState(
                     status = com.affilemanager.app.transfer.LanTransferStatus.RUNNING,
-                    url = "http://10.0.2.15:8080/", code = "12345678",
+                    url = "https://10.0.2.15:8080/", code = "12345678." + "A".repeat(43),
                     phoneReceiver = true,
                     incomingUpload = com.affilemanager.app.transfer.LanUploadProgress("", 0, 1, 0, 0, 0, 10,
                         files = listOf(TransferFileProgress("pending.txt", 10))),
@@ -438,14 +459,15 @@ class NearbyTransferDetailsTest {
     @Test fun receiveDestinationCanBeChosenFromRecentPaths() {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val store = androidx.lifecycle.ViewModelStore()
-        val destination = mutableStateOf("/storage/new")
+        val destination = File(android.os.Environment.getExternalStorageDirectory(), "AFHistory-${System.nanoTime()}")
+        check(destination.mkdir())
+        val vm = com.affilemanager.app.ui.MainViewModel(app).also { store.put("receive-path-test", it) }
+        val before = vm.shareScreenPreferences.value
         try {
-            val vm = com.affilemanager.app.ui.MainViewModel(app).also { store.put("receive-path-test", it) }
+            vm.updateShareScreenPreferences { it.copy(nearbyPathHistory = listOf(destination.path)) }
             compose.setContent { MaterialTheme {
                 NearbyPhoneTransferCard(
-                    viewModel = vm, receiveDirectory = destination.value,
-                    receivePathHistory = listOf("/storage/old"),
-                    onReceivePathChange = { destination.value = it },
+                    viewModel = vm, receiveDirectory = before.nearbyReceivePath,
                     lanState = com.affilemanager.app.transfer.LanTransferState(),
                     receiverName = "Phone", onReceiverNameChange = {},
                     durationMinutes = 15, onDurationMinutesChange = {},
@@ -453,9 +475,13 @@ class NearbyTransferDetailsTest {
             } }
             compose.onNodeWithText("Receive").performClick()
             compose.onNodeWithTag("nearby_receive_path").performClick()
-            compose.onNodeWithText("/storage/old").performClick()
-            compose.runOnIdle { assertEquals("/storage/old", destination.value) }
-        } finally { compose.runOnUiThread { store.clear() } }
+            compose.onNodeWithText(destination.path).performClick()
+            compose.waitUntil(10_000) { vm.shareScreenPreferences.value.nearbyReceivePath == destination.path }
+            compose.onNode(hasTestTag("nearby_receive_path") and hasText(destination.path)).assertIsDisplayed()
+        } finally {
+            compose.runOnUiThread { vm.updateShareScreenPreferences { before }; store.clear() }
+            check(destination.delete())
+        }
     }
 
     @Test fun sendingFolderShowsItsOwnProgressAndOpensFileDetails() {

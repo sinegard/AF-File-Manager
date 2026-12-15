@@ -1,4 +1,5 @@
 package com.affilemanager.app.ui.screens
+import androidx.compose.runtime.mutableFloatStateOf
 import com.affilemanager.app.ui.components.AfActionRow
 
 import android.os.Build
@@ -770,7 +771,7 @@ internal fun AppearanceSettingsCard(
 ) {
     var editCustom by remember { mutableStateOf(false) }
     var interfaceScaleDraft by remember(settings.interfaceScalePercent) {
-        mutableStateOf(settings.interfaceScalePercent.toFloat())
+        mutableFloatStateOf(settings.interfaceScalePercent.toFloat())
     }
     if (editCustom) CustomPaletteDialog(settings.customColors, onCustomColors, onDismiss = { editCustom = false })
     Card(

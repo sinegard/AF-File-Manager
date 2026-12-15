@@ -1,12 +1,14 @@
 package com.affilemanager.app.transfer
 
 import android.content.Context
-import android.util.AtomicFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
@@ -20,6 +22,7 @@ data class NearbyTransferHistoryFile(
     val localPath: String? = null,
     val notAttempted: Boolean = false,
     val savedName: String? = null,
+    val senderName: String? = null,
 )
 
 data class NearbyTransferHistorySession(
@@ -34,12 +37,15 @@ data class NearbyTransferHistorySession(
     val filesTruncated: Boolean = false,
     val messages: List<NearbyChatMessage> = emptyList(),
     val groupName: String? = null,
+    val messageCount: Int = messages.size,
+    val storedFileCount: Int = files.size,
+    val avatar: ByteArray? = null,
 )
 
 internal object NearbyTransferHistoryRules {
-    const val MAX_SESSIONS = 20
-    const val MAX_FILES_PER_SESSION = 2_000
-    const val MAX_MESSAGES_PER_SESSION = NearbyChatController.MAX_VISIBLE_MESSAGES
+    const val MAX_SESSIONS = 30_000
+    const val MAX_FILES_PER_SESSION = 30_000
+    const val MAX_MESSAGES_PER_SESSION = 30_000
     const val MAX_STORED_PATH_CHARS = 512
     const val MAX_LOCAL_PATH_CHARS = 4_096
 
@@ -61,6 +67,7 @@ internal object NearbyTransferHistoryRules {
                     status = file.status,
                     outgoing = outgoing,
                     notAttempted = file.notAttempted,
+                    senderName = file.senderName?.take(NearbyPairing.MAX_NAME_LENGTH),
                     savedName = file.savedName?.takeIf { it.length in 1..255 && '/' !in it && '\\' !in it && it.none(Char::isISOControl) },
                     localPath = file.localPath?.takeIf {
                         file.status == TransferFileStatus.COMPLETED &&
@@ -90,12 +97,14 @@ internal object NearbyTransferHistoryRules {
         message: NearbyChatMessage,
     ): NearbyTransferHistorySession = session.copy(
         updatedAtMillis = message.timestampMillis,
+        messageCount = (session.messages.size + 1).coerceAtMost(MAX_MESSAGES_PER_SESSION),
         messages = (session.messages + message).takeLast(MAX_MESSAGES_PER_SESSION),
     )
 
     fun normalize(sessions: List<NearbyTransferHistorySession>): List<NearbyTransferHistorySession> = sessions
         .asSequence()
         .filter { it.id.isNotBlank() && it.peerName.isNotBlank() && it.startedAtMillis > 0L }
+        .filter { it.messages.isNotEmpty() || it.files.isNotEmpty() }
         .distinctBy(NearbyTransferHistorySession::id)
         .sortedByDescending(NearbyTransferHistorySession::updatedAtMillis)
         .take(MAX_SESSIONS)
@@ -112,153 +121,74 @@ internal object NearbyTransferHistoryRules {
                         },
                     )
                 },
+                messageCount = session.messages.size.coerceAtMost(MAX_MESSAGES_PER_SESSION),
                 messages = session.messages.takeLast(MAX_MESSAGES_PER_SESSION),
             )
         }
         .toList()
 }
 
-private class NearbyTransferHistoryRepository(context: Context) {
-    companion object {
-        private const val MAX_FILE_BYTES = 8 * 1_048_576L
-    }
-
-    private val file = AtomicFile(File(context.noBackupFilesDir, "nearby-transfer-history.json"))
-
-    fun load(): List<NearbyTransferHistorySession> {
-        val base = file.baseFile
-        if (!base.exists()) return emptyList()
-        require(base.isFile && base.length() in 1..MAX_FILE_BYTES) { "Perdavimų istorijos failas netinkamas" }
-        val root = file.openRead().use { input -> JSONObject(input.readBytes().toString(Charsets.UTF_8)) }
-        val version = root.optInt("version")
-        require(version in 1..2) { "Perdavimų istorijos versija nepalaikoma" }
-        val rows = root.optJSONArray("sessions") ?: return emptyList()
-        require(rows.length() <= NearbyTransferHistoryRules.MAX_SESSIONS) { "Perdavimų istorija per didelė" }
-        return NearbyTransferHistoryRules.normalize(List(rows.length()) { index -> decodeSession(rows.getJSONObject(index), version) })
-    }
-
-    fun save(sessions: List<NearbyTransferHistorySession>) {
-        val normalized = NearbyTransferHistoryRules.normalize(sessions)
-        val rows = JSONArray()
-        normalized.forEach { rows.put(encodeSession(it)) }
-        val bytes = JSONObject().put("version", 2).put("sessions", rows).toString().toByteArray(Charsets.UTF_8)
-        require(bytes.size.toLong() <= MAX_FILE_BYTES) { "Perdavimų istorija per didelė" }
-        val output = file.startWrite()
-        try {
-            output.write(bytes)
-            output.flush()
-            output.fd.sync()
-            file.finishWrite(output)
-        } catch (failure: Throwable) {
-            file.failWrite(output)
-            throw failure
-        }
-    }
-
-    fun clear() {
-        file.delete()
-        check(!file.baseFile.exists()) { "Perdavimų istorijos išvalyti nepavyko" }
-    }
-
-    private fun encodeSession(session: NearbyTransferHistorySession): JSONObject = JSONObject()
-        .put("id", session.id)
-        .put("peer", session.peerName)
-        .put("group", session.groupName ?: JSONObject.NULL)
-        .put("started", session.startedAtMillis)
-        .put("updated", session.updatedAtMillis)
-        .put("ended", session.endedAtMillis ?: JSONObject.NULL)
-        .put("fileCount", session.totalFileCount)
-        .put("totalBytes", session.totalBytes)
-        .put("truncated", session.filesTruncated)
-        .put("files", JSONArray().apply {
-            session.files.forEach { file ->
-                put(JSONObject().put("id", file.id).put("path", file.relativePath).put("size", file.sizeBytes)
-                    .put("transferred", file.transferredBytes).put("status", file.status.name).put("outgoing", file.outgoing)
-                    .put("localPath", file.localPath ?: JSONObject.NULL).apply {
-                        if (file.notAttempted) put("notAttempted", true)
-                        file.savedName?.let { put("savedName", it) }
-                    })
-            }
-        })
-        .put("messages", JSONArray().apply {
-            session.messages.forEach { message ->
-                put(JSONObject().put("id", message.id).put("sender", message.senderName).put("body", message.body)
-                    .put("outgoing", message.outgoing).put("timestamp", message.timestampMillis))
-            }
-        })
-
-    private fun decodeSession(row: JSONObject, version: Int): NearbyTransferHistorySession {
-        val files = row.optJSONArray("files") ?: JSONArray()
-        val messages = row.optJSONArray("messages") ?: JSONArray()
-        require(files.length() <= NearbyTransferHistoryRules.MAX_FILES_PER_SESSION) { "Perdavimų istorija per didelė" }
-        require(messages.length() <= NearbyTransferHistoryRules.MAX_MESSAGES_PER_SESSION) { "Perdavimų istorija per didelė" }
-        return NearbyTransferHistorySession(
-            id = row.getString("id").take(80),
-            peerName = row.getString("peer").take(NearbyPairing.MAX_NAME_LENGTH),
-            groupName = if (row.isNull("group")) null else row.optString("group").take(NearbyGroupInvite.MAX_GROUP_NAME_LENGTH),
-            startedAtMillis = row.getLong("started"),
-            updatedAtMillis = row.getLong("updated"),
-            endedAtMillis = row.optLong("ended").takeIf { !row.isNull("ended") && it > 0L },
-            totalFileCount = row.optInt("fileCount").coerceAtLeast(0),
-            totalBytes = row.optLong("totalBytes").coerceAtLeast(0L),
-            filesTruncated = row.optBoolean("truncated"),
-            files = List(files.length()) { index ->
-                val item = files.getJSONObject(index)
-                NearbyTransferHistoryFile(
-                    id = item.getString("id").take(1_200),
-                    relativePath = item.getString("path").takeLast(NearbyTransferHistoryRules.MAX_STORED_PATH_CHARS),
-                    sizeBytes = item.getLong("size").coerceAtLeast(0L),
-                    transferredBytes = item.getLong("transferred").coerceAtLeast(0L),
-                    status = runCatching { TransferFileStatus.valueOf(item.getString("status")) }.getOrDefault(TransferFileStatus.FAILED),
-                    outgoing = item.optBoolean("outgoing"),
-                    notAttempted = item.optBoolean("notAttempted"),
-                    savedName = item.optString("savedName").takeIf { it.length in 1..255 && '/' !in it && '\\' !in it && it.none(Char::isISOControl) },
-                    localPath = if (version >= 2 && !item.isNull("localPath")) {
-                        item.optString("localPath").takeIf {
-                            it.length in 1..NearbyTransferHistoryRules.MAX_LOCAL_PATH_CHARS && it.none(Char::isISOControl)
-                        }
-                    } else null,
-                )
-            },
-            messages = List(messages.length()) { index ->
-                val item = messages.getJSONObject(index)
-                NearbyChatMessage(
-                    id = item.getString("id").take(80),
-                    senderName = item.getString("sender").take(NearbyPairing.MAX_NAME_LENGTH),
-                    body = NearbyChatController.validate(item.getString("body")),
-                    outgoing = item.optBoolean("outgoing"),
-                    timestampMillis = item.getLong("timestamp"),
-                )
-            },
-        )
-    }
-}
-
 object NearbyTransferHistoryController {
-    private val mutableState = MutableStateFlow<List<NearbyTransferHistorySession>>(emptyList())
-    val state: StateFlow<List<NearbyTransferHistorySession>> = mutableState.asStateFlow()
+    private val mutableRevision = MutableStateFlow(0L)
+    val revision: StateFlow<Long> = mutableRevision.asStateFlow()
     private val mutableError = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = mutableError.asStateFlow()
-    private var repository: NearbyTransferHistoryRepository? = null
-    private var currentSessionId: String? = null
-    private var currentIdentity: String? = null
-    private var lastOutgoingSignature: String? = null
-    private var lastIncomingSignature: String? = null
+
+    // All changes (including a clear) have a single order. No disk I/O in UI/service callbacks.
+    private val changes = Channel<() -> Unit>(512)
+    @Volatile private var repository: NearbyHistoryStore? = null
+    private var started = false
+    private var current: NearbyTransferHistorySession? = null
+    private var identity: String? = null
+    private var outgoingSnapshot = emptyList<TransferFileProgress>()
+    private var incomingSnapshot = emptyList<TransferFileProgress>()
+    private var hasContent = false
+    private var groupBanner: ByteArray? = null
+    private var savedBanner: ByteArray? = null
 
     @Synchronized
     fun initialize(context: Context) {
-        if (repository != null) return
-        repository = NearbyTransferHistoryRepository(context.applicationContext)
-        runCatching { repository?.load().orEmpty() }.fold(
-            onSuccess = {
-                mutableState.value = it
-                mutableError.value = null
-            },
-            onFailure = {
-                mutableState.value = emptyList()
-                mutableError.value = it.message ?: "Perdavimų istorijos perskaityti nepavyko"
-            },
-        )
+        if (started) return
+        started = true
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            try {
+                repository = NearbyHistoryStore(app.noBackupFilesDir)
+                mutableRevision.value++
+            } catch (_: Exception) {
+                mutableError.value = "Perdavimų istorijos perskaityti nepavyko"
+                changes.cancel()
+                return@launch
+            }
+            for (change in changes) {
+                try {
+                    change()
+                    mutableRevision.value++
+                } catch (_: Exception) {
+                    mutableError.value = "Perdavimų istorijos išsaugoti nepavyko"
+                }
+            }
+        }
+    }
+
+    private fun enqueue(change: NearbyHistoryStore.() -> Unit): Boolean {
+        if (!started) return false
+        if (changes.trySend { requireNotNull(repository).change() }.isSuccess) return true
+        mutableError.value = "Perdavimų istorijos išsaugoti nepavyko"
+        return false
+    }
+
+    internal suspend fun page(id: String?, number: Int) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        try {
+            repository?.page(id, number).orEmpty()
+        } catch (_: Exception) {
+            mutableError.value = "Perdavimų istorijos perskaityti nepavyko"
+            emptyList()
+        }
+    }
+
+    internal fun setAvatar(id: String, thumbnail: ByteArray?) {
+        enqueue { avatar(id, thumbnail, custom = true) }
     }
 
     @Synchronized
@@ -268,131 +198,107 @@ object NearbyTransferHistoryController {
             beginGroupSession(NearbyGroupInvite(group.organizer, group.groupName))
             return
         }
-        val identity = "${pairing.host}:${pairing.port}:${pairing.receiverName}"
-        val now = System.currentTimeMillis()
-        if (currentIdentity == identity && currentSessionId != null) {
-            updateCurrent { it.copy(peerName = pairing.receiverName, updatedAtMillis = now, endedAtMillis = null) }
-            return
-        }
-        currentIdentity = identity
-        currentSessionId = UUID.randomUUID().toString()
-        lastOutgoingSignature = null
-        lastIncomingSignature = null
-        val session = NearbyTransferHistorySession(
-            id = requireNotNull(currentSessionId),
-            peerName = pairing.receiverName,
-            startedAtMillis = now,
-            updatedAtMillis = now,
-        )
-        mutableState.value = NearbyTransferHistoryRules.normalize(listOf(session) + mutableState.value)
+        begin("${pairing.host}:${pairing.port}:${pairing.receiverName}", pairing.receiverName)
     }
 
     @Synchronized
     fun beginGroupSession(invite: NearbyGroupInvite) {
-        val identity = "group:${invite.organizer.host}:${invite.organizer.port}:${invite.organizer.code}"
-        if (currentIdentity == identity && currentSessionId != null) return
-        currentIdentity = identity
-        currentSessionId = UUID.randomUUID().toString()
-        lastOutgoingSignature = null
-        lastIncomingSignature = null
+        begin("group:${invite.organizer.host}:${invite.organizer.port}:${invite.organizer.code}", invite.groupName, invite.groupName)
+    }
+
+    private fun begin(key: String, peer: String, group: String? = null) {
+        if (identity == key && current != null) return
+        endSession()
+        identity = key
         val now = System.currentTimeMillis()
-        val session = NearbyTransferHistorySession(id = requireNotNull(currentSessionId), peerName = invite.groupName,
-            startedAtMillis = now, updatedAtMillis = now, groupName = invite.groupName)
-        mutableState.value = NearbyTransferHistoryRules.normalize(listOf(session) + mutableState.value)
-        persist()
+        current = NearbyTransferHistorySession(UUID.randomUUID().toString(), peer, now, now, groupName = group)
+    }
+
+    private fun session(peer: String?): NearbyTransferHistorySession {
+        if (current == null) begin(peer.orEmpty(), peer?.takeIf(String::isNotBlank) ?: "Kitas telefonas")
+        return requireNotNull(current)
+    }
+
+    @Synchronized
+    internal fun updateGroupBanner(bytes: ByteArray?) {
+        val active = current ?: return
+        if (active.groupName == null || groupBanner === bytes) return
+        groupBanner = bytes
+        if (hasContent) {
+            storeBanner(active.id)
+        }
+    }
+
+    private fun storeBanner(id: String) {
+        val bytes = groupBanner
+        if (savedBanner === bytes) return
+        if (enqueue {
+            val small = bytes?.let { NearbyHistoryAvatar.fromBanner(it) }
+            avatar(id, small, custom = false)
+        }) savedBanner = bytes
     }
 
     @Synchronized
     fun recordTransfer(state: NearbyTransferState, outgoing: Boolean) {
-        if (state.status == NearbyTransferStatus.IDLE || state.files.isEmpty()) return
-        ensureSession(state.receiverName)
-        val terminalCount = state.files.count { it.status.isHistoryTerminal() }
-        val previewableCount = state.files.count { it.status.isHistoryTerminal() && it.localPath != null }
-        val signature = "$terminalCount:${state.files.size}:${state.status}:$previewableCount"
-        if (outgoing && signature == lastOutgoingSignature) return
-        if (!outgoing && signature == lastIncomingSignature) return
-        if (outgoing) lastOutgoingSignature = signature else lastIncomingSignature = signature
-        val now = System.currentTimeMillis()
-        updateCurrent { session -> NearbyTransferHistoryRules.mergeFiles(session, state.files, outgoing, now) }
-        if (state.status in setOf(NearbyTransferStatus.COMPLETED, NearbyTransferStatus.CANCELLED, NearbyTransferStatus.ERROR)) persist()
+        if (state.status != NearbyTransferStatus.IDLE) recordFiles(state.files, state.receiverName, outgoing)
     }
 
     @Synchronized
     fun recordReceive(progress: LanUploadProgress, peerName: String?) {
-        if (progress.files.isEmpty()) return
-        ensureSession(peerName)
-        val status = if (progress.completed) NearbyTransferStatus.COMPLETED else NearbyTransferStatus.RUNNING
-        recordTransfer(
-            NearbyTransferState(
-                status = status,
-                receiverName = peerName,
-                fileCount = progress.totalFiles,
-                completedFiles = progress.files.count { it.status == TransferFileStatus.COMPLETED },
-                totalBytes = progress.totalBytes,
-                sentBytes = progress.receivedBytes,
-                files = progress.files,
-            ),
-            outgoing = false,
-        )
+        recordFiles(progress.files, peerName, outgoing = false)
+    }
+
+    private fun recordFiles(files: List<TransferFileProgress>, peer: String?, outgoing: Boolean) {
+        if (files.isEmpty()) return
+        val before = if (outgoing) outgoingSnapshot else incomingSnapshot
+        val changed = files.filterIndexed { index, file ->
+            file.status.isHistoryTerminal() && before.getOrNull(index) != file
+        }
+        if (changed.isEmpty()) return
+        val active = session(if (outgoing) peer else changed.first().senderName ?: peer)
+        val delta = NearbyTransferHistoryRules.mergeFiles(active, changed, outgoing, System.currentTimeMillis())
+        if (!enqueue { save(delta) }) return
+        if (outgoing) outgoingSnapshot = files else incomingSnapshot = files
+        hasContent = true
+        storeBanner(active.id)
     }
 
     @Synchronized
     fun recordMessage(message: NearbyChatMessage) {
-        ensureSession(message.senderName)
-        updateCurrent { NearbyTransferHistoryRules.appendMessage(it, message) }
-        persist()
+        val active = session(message.senderName)
+        if (!enqueue { save(NearbyTransferHistoryRules.appendMessage(active, message)) }) return
+        hasContent = true
+        storeBanner(active.id)
     }
 
     @Synchronized
     fun endSession() {
-        val now = System.currentTimeMillis()
-        updateCurrent { it.copy(updatedAtMillis = now, endedAtMillis = now) }
-        persist()
+        val id = current?.id
+        if (hasContent && id != null) {
+            val time = System.currentTimeMillis()
+            enqueue { end(id, time) }
+        }
+        reset()
+    }
+
+    private fun reset() {
+        identity = null
+        current = null
+        outgoingSnapshot = emptyList()
+        incomingSnapshot = emptyList()
+        hasContent = false
+        groupBanner = null
+        savedBanner = null
     }
 
     @Synchronized
     fun clear() {
-        runCatching { repository?.clear() }.fold(
-            onSuccess = {
-                currentSessionId = null
-                currentIdentity = null
-                lastOutgoingSignature = null
-                lastIncomingSignature = null
-                mutableState.value = emptyList()
-                mutableError.value = null
-            },
-            onFailure = { mutableError.value = it.message ?: "Perdavimų istorijos išvalyti nepavyko" },
-        )
-    }
-
-    private fun ensureSession(peerName: String?) {
-        if (currentSessionId != null) return
-        val now = System.currentTimeMillis()
-        currentSessionId = UUID.randomUUID().toString()
-        currentIdentity = peerName.orEmpty()
-        val session = NearbyTransferHistorySession(
-            id = requireNotNull(currentSessionId),
-            peerName = peerName?.takeIf(String::isNotBlank) ?: "Kitas telefonas",
-            startedAtMillis = now,
-            updatedAtMillis = now,
-        )
-        mutableState.value = NearbyTransferHistoryRules.normalize(listOf(session) + mutableState.value)
-    }
-
-    private fun updateCurrent(transform: (NearbyTransferHistorySession) -> NearbyTransferHistorySession) {
-        val id = currentSessionId ?: return
-        mutableState.value = NearbyTransferHistoryRules.normalize(
-            mutableState.value.map { if (it.id == id) transform(it) else it },
-        )
-    }
-
-    private fun persist() {
-        runCatching { repository?.save(mutableState.value) }.fold(
-            onSuccess = { mutableError.value = null },
-            onFailure = { mutableError.value = it.message ?: "Perdavimų istorijos išsaugoti nepavyko" },
-        )
+        if (enqueue {
+            clear()
+            mutableError.value = null
+        }) reset()
     }
 }
 
 private fun TransferFileStatus.isHistoryTerminal(): Boolean =
-    this in setOf(TransferFileStatus.COMPLETED, TransferFileStatus.FAILED, TransferFileStatus.CANCELLED)
+    this == TransferFileStatus.COMPLETED || this == TransferFileStatus.FAILED || this == TransferFileStatus.CANCELLED

@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">Language</string>
-    <string name="language_description">App interface language. The window refreshes after a change.</string>
-    <string name="language_english">English</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">Open “%1$s” with</string>
     <string name="edit_with_chooser_title">Edit “%1$s” with</string>
     <string name="share_file_chooser_title">Share file</string>

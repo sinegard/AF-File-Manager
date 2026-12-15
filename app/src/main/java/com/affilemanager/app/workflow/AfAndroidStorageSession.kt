@@ -1,5 +1,7 @@
 package com.affilemanager.app.workflow
 
+import com.affilemanager.app.core.StorageSpace
+
 import android.content.Context
 import com.affilemanager.app.archive.ArchiveEngine
 import com.affilemanager.app.archive.ArchiveEntryInfo
@@ -132,7 +134,7 @@ private class AfAndroidStorageSession(
         checkOpen()
         val normalized = directory.normalized()
         when (normalized.kind) {
-            AfLocationKind.LOCAL -> File(normalized.path).usableSpace.takeIf { it > 0 }
+            AfLocationKind.LOCAL -> StorageSpace.available(File(normalized.path))
             AfLocationKind.REMOTE -> null
             AfLocationKind.DOCUMENT -> null
         }
@@ -140,7 +142,7 @@ private class AfAndroidStorageSession(
 
     override suspend fun stagingAvailableBytes(): Long? = withContext(Dispatchers.IO) {
         checkOpen()
-        if (stagingRoot.isDirectory || stagingRoot.mkdirs()) stagingRoot.usableSpace else null
+        if (stagingRoot.isDirectory || stagingRoot.mkdirs()) StorageSpace.available(stagingRoot) else null
     }
 
     override suspend fun sha256(location: AfLocationRef, operation: OperationContext?): String = withContext(Dispatchers.IO) {
@@ -598,7 +600,7 @@ private class AfAndroidStorageSession(
     private fun requireStagingCapacity(sizeBytes: Long, purpose: String) {
         require(sizeBytes >= 0L) { "Invalid staging size" }
         require(stagingRoot.isDirectory || stagingRoot.mkdirs()) { "Private workflow cache is unavailable" }
-        val available = stagingRoot.usableSpace
+        val available = StorageSpace.available(stagingRoot) ?: 0L
         require(
             available >= AfWorkflowLimits.MIN_STAGING_RESERVE_BYTES &&
                 sizeBytes <= available - AfWorkflowLimits.MIN_STAGING_RESERVE_BYTES,

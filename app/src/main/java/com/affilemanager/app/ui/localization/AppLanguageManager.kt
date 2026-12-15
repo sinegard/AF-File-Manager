@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.localization
 
+import androidx.core.content.edit
 import android.content.Context
 import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
@@ -40,17 +41,14 @@ object AppLanguageManager {
             }
             return
         }
-        preferences.edit().putBoolean(INITIALIZED, true).apply()
+        preferences.edit { putBoolean(INITIALIZED, true) }
         applyLocales(context, LocaleListCompat.forLanguageTags(ENGLISH))
     }
 
     fun setLanguage(context: Context, languageTag: String) {
         val normalized = normalizeLanguageTag(languageTag)
         require(normalized in supportedLanguages) { "Unsupported interface language: $languageTag" }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(INITIALIZED, true)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(INITIALIZED, true) }
         applyLocales(context, LocaleListCompat.forLanguageTags(platformLanguageTag(normalized)))
         com.affilemanager.app.widgets.AfWidgetProvider.refresh(context)
     }
@@ -82,8 +80,13 @@ object AppLanguageManager {
         else -> languageTag.substringBefore('-').lowercase(Locale.ROOT)
     }
 
-    fun platformLanguageTag(languageTag: String): String =
-        normalizeLanguageTag(languageTag).let { if (it == "tl") "fil" else it }
+    // Keep platform resources, LocaleConfig and the picker aligned even on Android 8.
+    fun platformLanguageTag(languageTag: String): String = when (val tag = normalizeLanguageTag(languageTag)) {
+        "he" -> "iw"
+        "id" -> "in"
+        "tl" -> "fil"
+        else -> tag
+    }
 
     fun languageOptions(displayLocale: Locale): List<AppLanguageOption> = SUPPORTED_LANGUAGE_TAGS
         .map { tag ->

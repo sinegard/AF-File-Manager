@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">Y Gymraeg</string>
-    <string name="language_description">Gweis rhyngwyneb app. Mae\'r ffenestr yn adnewyddu ar ôl newid.</string>
-    <string name="language_english">Saesneg</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">Agor “%1$s” gyda</string>
     <string name="edit_with_chooser_title">Edyt “%1$s” gyda</string>
     <string name="share_file_chooser_title">Cyd- rhannu ffeil</string>
@@ -12,11 +8,11 @@
     <string name="lan_transfer_channel_name">Trosi ffeil rhwydwaith lleol</string>
     <string name="lan_transfer_channel_description">Yn dangos dim ond pan fyddwch yn rhedeg trosglwyddo ffeil LAN</string>
     <string name="lan_transfer_starting_title">AF File Manager LAN trosglwyddo</string>
-    <string name="lan_transfer_starting_text">Mae gweinydd cychwyn...</string>
+    <string name="lan_transfer_starting_text">Mae gweinydd cychwyn…</string>
     <string name="lan_transfer_running_title">Mae\'r trosglwyddo AF File Manager LAN yn rhedeg</string>
     <string name="nearby_transfer_channel_name">Trosi ffôn yn agos</string>
     <string name="nearby_transfer_notification_title">AF File Manager trosglwyddo ffôn</string>
-    <string name="nearby_transfer_starting_text">Paratoi trosglwyddo...</string>
+    <string name="nearby_transfer_starting_text">Paratoi trosglwyddo…</string>
     <string name="terminal_channel_name">Terfynol gweithredol</string>
     <string name="terminal_channel_description">Mae\'n cadw ffôn agored neu terminale gweinydd yn rhedeg yn y cefndir</string>
     <string name="terminal_notification_title">Y terminale AF File Manager</string>

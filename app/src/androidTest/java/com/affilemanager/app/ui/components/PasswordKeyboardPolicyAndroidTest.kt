@@ -47,7 +47,9 @@ class PasswordKeyboardPolicyAndroidTest {
             val descriptor = instrumentation.uiAutomation.executeShellCommand("dumpsys input_method")
             val lines = ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readLines() }
             actual = lines.indices.asSequence().filter { index ->
-                listOf("mCurAttribute", "mCurEditorInfo", "mCurrentTextBoxAttribute").any(lines[index]::contains)
+                // Newer Android 16 builds label the active editor without the old 'm' prefix.
+                lines[index].trimStart().startsWith("curEditorInfo:") ||
+                    listOf("mCurAttribute", "mCurEditorInfo", "mCurrentTextBoxAttribute").any(lines[index]::contains)
             }.mapNotNull { index ->
                 val section = lines.subList(index, (index + 12).coerceAtMost(lines.size)).joinToString("\n")
                 if (!section.contains("packageName=${instrumentation.targetContext.packageName}")) null

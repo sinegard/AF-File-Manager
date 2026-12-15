@@ -26,7 +26,7 @@ class PersistentThumbnailCacheTest {
     private val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
     private val repository get() = app.graph.localFiles
     private fun disk() = ThumbnailDiskCache(File(app.cacheDir, "af-thumbnails-v1"))
-    private fun fixtureDirectory() = File(app.filesDir, "owned-thumbnails-${UUID.randomUUID()}").apply { check(mkdir()) }
+    private fun fixtureDirectory() = File(java.io.File(app.filesDir, "visual-crops").apply { mkdirs() }, "owned-thumbnails-${UUID.randomUUID()}").apply { check(mkdir()) }
 
     private fun image(file: File, width: Int = 1_600, height: Int = 1_200): File {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -178,7 +178,7 @@ class PersistentThumbnailCacheTest {
     }
 
     @Test fun temporaryPreviewDoesNotLeaveAPersistentCopyOfItsContent() = runBlocking {
-        val root = File(app.cacheDir, "owned-temporary-preview-${UUID.randomUUID()}").apply { check(mkdir()) }
+        val root = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "owned-temporary-preview-${UUID.randomUUID()}").apply { check(mkdir()) }
         try {
             val original = image(File(root, "preview.png"), 400, 300)
             val before = FileVisualLoader.cacheCounters()

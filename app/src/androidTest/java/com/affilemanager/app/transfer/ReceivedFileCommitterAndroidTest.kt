@@ -146,11 +146,11 @@ class ReceivedFileCommitterAndroidTest {
             val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
                 .first { it is Inet4Address && it.isSiteLocalAddress }
             val completions = CopyOnWriteArrayList<LanUploadProgress>()
-            LanHttpServer(root, address, requestedCode = "12345678", receivedFileCommitter = deniedRename(),
+            LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678", receivedFileCommitter = deniedRename(),
                 onUploadProgress = completions::add,
                 onMutation = { throw IOException("Synthetic notification failure after verified commit") },
             ).use { server ->
-                val session = server.start()
+                val session = server.startApprovedFixture()
                 val prepared = app.graph.nearbySources.prepareLocalPaths(listOf(source.path)).getOrThrow()
                 NearbyTransferController.clearFinished()
                 NearbyTransferController.start(app, NearbyPairing.create(session.address, session.port, session.code), prepared)
@@ -174,12 +174,12 @@ class ReceivedFileCommitterAndroidTest {
             val reject = java.util.concurrent.atomic.AtomicBoolean(true)
             val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
                 .first { it is Inet4Address && it.isSiteLocalAddress }
-            LanHttpServer(root, address, requestedCode = "12345678", receivedFileCommitter = ReceivedFileCommitter { source, target ->
+            LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678", receivedFileCommitter = ReceivedFileCommitter { source, target ->
                 if (target.name == "retry.txt" && reject.get()) throw java.nio.file.FileAlreadyExistsException(target.path)
                 Files.move(source.toPath(), target.toPath())
                 Unit
             }).use { server ->
-                val session = server.start()
+                val session = server.startApprovedFixture()
                 NearbyTransferController.clearFinished()
                 val prepared = app.graph.nearbySources.prepareLocalPaths(sources.map { it.path }).getOrThrow()
                 NearbyTransferController.start(app, NearbyPairing.create(session.address, session.port, session.code), prepared)
@@ -308,9 +308,9 @@ class ReceivedFileCommitterAndroidTest {
         try { block(app, root, sourceRoot) } finally {
             NearbyTransferController.connection.clear()
             NearbyTransferController.clearFinished()
-            check(root.name == "AFCommit-$id" && root.parentFile.canonicalFile ==
+            check(root.name == "AFCommit-$id" && requireNotNull(root.parentFile).canonicalFile ==
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).canonicalFile)
-            check(sourceRoot.parentFile.canonicalFile == app.cacheDir.canonicalFile)
+            check(requireNotNull(sourceRoot.parentFile).canonicalFile == app.cacheDir.canonicalFile)
             check(root.deleteRecursively())
             check(sourceRoot.deleteRecursively())
         }

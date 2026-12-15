@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.components
 
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -135,7 +136,7 @@ private fun BackgroundArtwork(uri: String) {
             runCatching {
                 val retriever = android.media.MediaMetadataRetriever()
                 try {
-                    retriever.setDataSource(context, android.net.Uri.parse(uri))
+                    retriever.setDataSource(context, uri.toUri())
                     retriever.embeddedPicture?.takeIf { it.size <= 8 * 1024 * 1024 }?.let { bytes ->
                         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

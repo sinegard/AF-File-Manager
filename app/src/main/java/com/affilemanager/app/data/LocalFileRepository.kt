@@ -1,5 +1,7 @@
 package com.affilemanager.app.data
 
+import com.affilemanager.app.core.StorageSpace
+
 import android.content.Context
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbManager
@@ -156,7 +158,7 @@ class LocalFileRepository(
                 title = if (volume.isPrimary) "Vidinė atmintis" else description,
                 path = root.absolutePath,
                 totalBytes = root.totalSpace.coerceAtLeast(0),
-                freeBytes = root.usableSpace.coerceAtLeast(0),
+                freeBytes = StorageSpace.available(root) ?: 0L,
                 removable = volume.isRemovable,
                 kind = StorageRootClassifier.classify(
                     primary = volume.isPrimary,
@@ -182,7 +184,7 @@ class LocalFileRepository(
                     title = "Vidinė atmintis",
                     path = root.absolutePath,
                     totalBytes = root.totalSpace.coerceAtLeast(0),
-                    freeBytes = root.usableSpace.coerceAtLeast(0),
+                    freeBytes = StorageSpace.available(root) ?: 0L,
                     removable = false,
                     kind = StorageRootKind.INTERNAL,
                 ),

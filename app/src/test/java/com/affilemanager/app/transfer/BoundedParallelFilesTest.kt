@@ -39,7 +39,7 @@ class BoundedParallelFilesTest {
     @Test fun legacyReceiversRemainSequentialAndInvalidParallelismIsRejected() = runTest {
         assertTrue(runCatching { forEachFileBounded(1, 6, {}) { } }.isFailure)
         val connection = NearbyConnection { 1000 }
-        val peer = NearbyPairing.create("192.168.0.2", 25001, "12345678")
+        val peer = NearbyPairing.create("192.168.0.2", 25001, "12345678." + "A".repeat(43))
         connection.remember(peer, "af_session=example")
         connection.setConcurrentUploads(peer, "5")
         assertEquals(1, connection.concurrentUploads(peer))

@@ -20,7 +20,7 @@ class WallpaperUiTest {
         check(android.os.Build.MODEL.contains("sdk"))
         val model = ViewModelProvider(compose.activity)[MainViewModel::class.java]
         val context = compose.activity
-        val source = File(context.cacheDir, "wallpaper-ui-fixture.png")
+        val source = File(java.io.File(context.cacheDir, "shares").apply { mkdirs() }, "wallpaper-ui-fixture.png")
         val bitmap = Bitmap.createBitmap(640, 960, Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(bitmap).apply {
             drawColor(android.graphics.Color.rgb(25, 83, 170))

@@ -1,7 +1,7 @@
 package com.affilemanager.app.transfer
 
-import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.app.ApplicationProvider
 import com.affilemanager.app.AFFileManagerApplication
 import com.affilemanager.app.MainActivity
@@ -14,7 +14,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 class NearbySenderConsentFlowTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val screen = ActivityScenarioRule(MainActivity::class.java)
     private val app get() = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
 
     @Test fun actualSenderAndReceiverWaitForTheOwnerThenTransferAnExactFile() = exercise(allow = true)
@@ -36,13 +36,15 @@ class NearbySenderConsentFlowTest {
             val receiver = LanTransferController.state.value
             assertEquals(receiver.message, LanTransferStatus.RUNNING, receiver.status)
             val uri = java.net.URI(receiver.url!!)
+            assertEquals("https", uri.scheme)
             prepared = app.graph.nearbySources.prepareLocalPaths(listOf(source.path)).getOrThrow()
-            NearbyTransferController.start(app, NearbyPairing.create(uri.host, uri.port, receiver.code!!), prepared!!)
-            compose.waitUntil(15_000) { compose.onAllNodesWithTag("nearby_sender_allow").fetchSemanticsNodes().isNotEmpty() }
+            NearbyTransferController.start(app, NearbyPairing.create(uri.host, uri.port, receiver.code!!), prepared)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            ReceiverConsentRuntimeVerifier.awaitDecision(instrumentation)
             delay(1200)
             assertTrue(destination.list()!!.isEmpty())
             assertTrue(NearbyTransferController.state.value.message.orEmpty().contains("patvirtinimo"))
-            compose.onNodeWithTag(if (allow) "nearby_sender_allow" else "nearby_sender_deny").performClick()
+            ReceiverConsentRuntimeVerifier.click(instrumentation, if (allow) "nearby_sender_allow" else "nearby_sender_deny")
             withTimeout(25_000) { while (NearbyTransferController.state.value.status in setOf(NearbyTransferStatus.STARTING, NearbyTransferStatus.RUNNING)) delay(25) }
             val finished = NearbyTransferController.state.value
             assertEquals(finished.message, if (allow) NearbyTransferStatus.COMPLETED else NearbyTransferStatus.ERROR, finished.status)

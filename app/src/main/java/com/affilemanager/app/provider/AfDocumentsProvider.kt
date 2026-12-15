@@ -1,5 +1,7 @@
 package com.affilemanager.app.provider
 
+import com.affilemanager.app.core.StorageSpace
+
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -57,7 +59,7 @@ class AfDocumentsProvider : DocumentsProvider() {
                 Root.FLAG_LOCAL_ONLY or Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD,
             )
             put(row, cursor, Root.COLUMN_MIME_TYPES, "*/*")
-            put(row, cursor, Root.COLUMN_AVAILABLE_BYTES, root.directory.usableSpace.coerceAtLeast(0L))
+            put(row, cursor, Root.COLUMN_AVAILABLE_BYTES, StorageSpace.available(root.directory))
             put(row, cursor, Root.COLUMN_ICON, context?.applicationInfo?.icon ?: 0)
         }
         return cursor

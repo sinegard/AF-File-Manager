@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">Kalba</string>
-    <string name="language_description">Programos sąsajos kalba. Pakeitus langas bus atnaujintas.</string>
-    <string name="language_english">English</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">Atidaryti „%1$s“ su</string>
     <string name="edit_with_chooser_title">Redaguoti „%1$s“ su</string>
     <string name="share_file_chooser_title">Dalintis failu</string>

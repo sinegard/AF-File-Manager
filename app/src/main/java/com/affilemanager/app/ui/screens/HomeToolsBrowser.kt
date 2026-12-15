@@ -1,5 +1,7 @@
 package com.affilemanager.app.ui.screens
 
+import com.affilemanager.app.core.StorageSpace
+
 import com.affilemanager.app.ui.components.BrowserAction
 import com.affilemanager.app.ui.components.BrowserActionIconButton
 import com.affilemanager.app.ui.components.BrowserActionMenuItem
@@ -1228,7 +1230,7 @@ private fun StorageHomeSection(
         )
     }
     val rootSpace = remember {
-        File("/").let { root -> root.totalSpace.coerceAtLeast(0L) to root.usableSpace.coerceAtLeast(0L) }
+        File("/").let { root -> root.totalSpace.coerceAtLeast(0L) to (StorageSpace.available(root) ?: 0L) }
     }
     val rootUsageFraction = rootSpace.first.takeIf { it > 0L }?.let { total ->
         (total - rootSpace.second).coerceIn(0L, total).toFloat() / total.toFloat()
@@ -1898,8 +1900,8 @@ private fun StorageLocationCard(
     title: String,
     description: String,
     icon: ImageVector,
-    usageFraction: Float? = null,
     modifier: Modifier = Modifier,
+    usageFraction: Float? = null,
     onClick: () -> Unit,
 ) {
     val animatedUsage by animateFloatAsState(

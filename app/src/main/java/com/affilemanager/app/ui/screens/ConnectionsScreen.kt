@@ -1,12 +1,14 @@
 package com.affilemanager.app.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.core.net.toUri
 import com.affilemanager.app.ui.components.BrowserAction
 import com.affilemanager.app.ui.components.BrowserActionIconButton
 import com.affilemanager.app.ui.components.BrowserActionMenuItem
 
 import com.affilemanager.app.ui.components.CanonicalPathText
 import android.content.Intent
-import android.net.Uri
 import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -378,7 +380,7 @@ fun ConnectionsScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
             onServerChange = viewModel::updateNextcloudServer,
             onStart = {
                 viewModel.startNextcloudLogin { url ->
-                    nextcloudBrowser.launch(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    nextcloudBrowser.launch(Intent(Intent.ACTION_VIEW, url.toUri()))
                 }
             },
             onDismiss = viewModel::cancelNextcloudSetup,
@@ -1516,7 +1518,7 @@ internal fun LocalUploadDialog(
     var showThumbnails by remember { mutableStateOf(true) }
     var category by remember { mutableStateOf<FileCategory?>(null) }
     var categoryRoot by remember { mutableStateOf<StorageRoot?>(null) }
-    var categoryOffset by remember { mutableStateOf(0) }
+    var categoryOffset by remember { mutableIntStateOf(0) }
     var nextCategoryOffset by remember { mutableStateOf<Int?>(null) }
     var preview by remember { mutableStateOf<FileEntry?>(null) }
     var displayedEntries by remember(currentPath) { mutableStateOf(initialEntries) }
@@ -1533,7 +1535,7 @@ internal fun LocalUploadDialog(
     }
     var loading by remember(initialDirectoryPath, remotePath) { mutableStateOf(false) }
     var error by remember(initialDirectoryPath, remotePath) { mutableStateOf<String?>(null) }
-    var refreshToken by remember(initialDirectoryPath, remotePath) { mutableStateOf(0) }
+    var refreshToken by remember(initialDirectoryPath, remotePath) { mutableIntStateOf(0) }
     var selected: Set<String> by remember(initialDirectoryPath, remotePath) {
         mutableStateOf(initiallySelected.take(maxSelection).toCollection(linkedSetOf()))
     }
@@ -1765,7 +1767,7 @@ internal fun LocalUploadDialog(
                                 StorageRootKind.USB_STORAGE -> Icons.Rounded.Usb
                                 else -> Icons.Rounded.SdStorage
                             }, contentDescription = null, modifier = Modifier.size(40.dp))
-                            else LocalFileVisual(entry, 40.dp, 40.dp, showThumbnails, Modifier.size(40.dp))
+                            else LocalFileVisual(entry, 40.dp, 40.dp, showThumbnails = showThumbnails, modifier = Modifier.size(40.dp))
                             Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
                                 Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (entry.isDirectory) {
@@ -1853,7 +1855,7 @@ private fun SyncDialog(
     onSchedule: (Long, Boolean) -> Unit,
 ) {
     val conflicts = state.preview?.actions?.count { it.type == SyncActionType.CONFLICT } ?: 0
-    var intervalHours by remember { mutableStateOf(24L) }
+    var intervalHours by remember { mutableLongStateOf(24L) }
     var unmeteredOnly by remember { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = onDismiss,

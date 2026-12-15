@@ -2,6 +2,8 @@
 
 package com.affilemanager.app.ui.preview
 
+import com.affilemanager.app.ui.components.keyboardAwareInput
+import androidx.core.graphics.scale
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.TextureView
@@ -140,7 +142,7 @@ internal fun MediaEditorDialog(
                 var scaled: Bitmap? = null
                 try {
                     val factor = minOf(1f, 1024f / maxOf(bitmap.width, bitmap.height))
-                    scaled = Bitmap.createScaledBitmap(bitmap, (bitmap.width * factor).roundToInt().coerceAtLeast(1), (bitmap.height * factor).roundToInt().coerceAtLeast(1), true)
+                    scaled = bitmap.scale((bitmap.width * factor).roundToInt().coerceAtLeast(1), (bitmap.height * factor).roundToInt().coerceAtLeast(1), true)
                     ByteArrayOutputStream().use { output ->
                         require(scaled.compress(Bitmap.CompressFormat.JPEG, 85, output))
                         require(output.size() <= 2 * 1024 * 1024) { "Paveikslėlis per didelis" }
@@ -212,7 +214,7 @@ internal fun MediaEditorDialog(
                     }
                 }
                 OutlinedTextField(name, { name = it.take(220) }, enabled = !exporting, label = { LText("Failo pavadinimas") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("media_output_name").then(com.affilemanager.app.ui.components.rememberKeyboardAwareInput()), suffix = { Text(".${format.extension}") })
+                    modifier = Modifier.fillMaxWidth().testTag("media_output_name").keyboardAwareInput(), suffix = { Text(".${format.extension}") })
                 if (format.video) {
                     if(format!=MediaExportFormat.GIF) MediaOptionToggle(copyTracks,{copyTracks=it
                             if(it){interval=0f..info.durationMs.toFloat();cropEnabled=false;height=null;fps=null;bitrate=null
@@ -343,7 +345,7 @@ private fun MediaTagFields(tags: MediaTags, enabled: Boolean, onChange: (MediaTa
     fields.forEach { (label, value, change) ->
         OutlinedTextField(value, { next -> if (next.toByteArray(Charsets.UTF_8).size <= if (label == "Dainos tekstas") 32768 else 4096) onChange(change(next)) },
             enabled = enabled, label = { LText(label) }, singleLine = label != "Dainos tekstas", maxLines = if (label == "Dainos tekstas") 4 else 1,
-            modifier = Modifier.fillMaxWidth().testTag("media_tag_$label").then(com.affilemanager.app.ui.components.rememberKeyboardAwareInput()))
+            modifier = Modifier.fillMaxWidth().testTag("media_tag_$label").keyboardAwareInput())
     }
 }
 
@@ -361,14 +363,18 @@ internal fun MediaEditPreview(uri: Uri, info: MediaEditInfo, options: MediaEditO
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(500, 1500, 250, 500).setTargetBufferBytes(4 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build())
             .setUsePlatformDiagnostics(false).build()
     }
+    val loopStart by rememberUpdatedState(options.startMs)
     DisposableEffect(player, lifecycle) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(value: Boolean) { playing = value }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED && player.playWhenReady) player.seekTo(loopStart)
+            }
             override fun onPlayerError(failure: PlaybackException) { error = failure }
         }
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) player.pause() }
         player.addListener(listener); lifecycle.addObserver(observer)
-        player.setMediaItem(MediaItem.fromUri(uri)); player.prepare(); player.seekTo(options.startMs)
+        player.setMediaItem(MediaItem.fromUri(uri)); player.prepare()
         onDispose { lifecycle.removeObserver(observer); player.removeListener(listener); player.release() }
     }
     LaunchedEffect(player, options.speed, options.pitch, options.volume) {
@@ -377,8 +383,14 @@ internal fun MediaEditPreview(uri: Uri, info: MediaEditInfo, options: MediaEditO
     }
     LaunchedEffect(player, options.startMs, options.endMs) {
         player.seekTo(options.startMs)
-        while (true) {
-            if (player.currentPosition >= options.endMs || player.currentPosition < options.startMs) player.seekTo(options.startMs)
+        position = options.startMs
+    }
+    LaunchedEffect(player, playing, options.startMs, options.endMs) {
+        if (!playing) return@LaunchedEffect
+        while (player.isPlaying) {
+            if (player.currentPosition >= options.endMs || player.currentPosition < options.startMs) {
+                player.seekTo(options.startMs)
+            }
             position = player.currentPosition.coerceIn(options.startMs, options.endMs)
             delay(100)
         }

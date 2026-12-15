@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">Taal</string>
-    <string name="language_description">Het venster verschaft zich na een verandering.</string>
-    <string name="language_english">Engels</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">Open “%1$s” met</string>
     <string name="edit_with_chooser_title">Bewerk “%1$s” met</string>
     <string name="share_file_chooser_title">Deel bestand</string>
@@ -12,7 +8,7 @@
     <string name="lan_transfer_channel_name">Locaal netwerkbestandsoverdracht</string>
     <string name="lan_transfer_channel_description">Alleen getoond tijdens het uitvoeren van LAN bestandsoverdracht</string>
     <string name="lan_transfer_starting_title">Overdracht van AF File Manager LAN</string>
-    <string name="lan_transfer_starting_text">Startserver...</string>
+    <string name="lan_transfer_starting_text">Startserver…</string>
     <string name="lan_transfer_running_title">AF File Manager LAN overdracht loopt</string>
     <string name="nearby_transfer_channel_name">Telefoonoverdracht in de buurt</string>
     <string name="nearby_transfer_notification_title">AF File Manager telefoonoverdracht</string>

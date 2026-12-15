@@ -15,11 +15,10 @@ val testOptimizedRelease = providers.gradleProperty("afTestOptimizedRelease").or
 // Opt-in disposable package for optimized checks without replacing a signed user app.
 val testIsolatedBenchmark = providers.gradleProperty("afTestIsolatedBenchmark").orNull.toBoolean()
 val targetAbi = providers.gradleProperty("afTargetAbi").orNull
-val supportedAbis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 
 android {
     namespace = "com.affilemanager.app"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = "27.3.13750724"
     testBuildType = when {
         testIsolatedBenchmark -> "benchmark"
@@ -27,12 +26,17 @@ android {
         else -> "debug"
     }
 
+    // Language changes are local and must work without downloading new resource splits.
+    bundle {
+        language { enableSplit = false }
+    }
+
     defaultConfig {
         applicationId = "com.affilemanager.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 79
-        versionName = "0.51.0"
+        versionCode = 80
+        versionName = "0.52.0"
 
         buildConfigField("String", "UPDATE_REPOSITORY", "\"sinegard/AF-File-Manager\"")
 
@@ -46,8 +50,11 @@ android {
         vectorDrawables.useSupportLibrary = true
 
         ndk {
-            targetAbi?.let { require(it in supportedAbis) { "Unsupported AF target ABI: $it" } }
-            abiFilters += targetAbi?.let(::listOf) ?: supportedAbis
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            targetAbi?.let { selected ->
+                require(selected in abiFilters) { "Unsupported AF target ABI: $selected" }
+                abiFilters.retainAll(setOf(selected))
+            }
         }
     }
 
@@ -190,11 +197,11 @@ dependencies {
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
-    implementation("androidx.core:core-ktx:1.18.0")
+    implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.appcompat:appcompat:1.7.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+    implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
@@ -202,11 +209,11 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
-    implementation("androidx.datastore:datastore-preferences:1.2.0")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
-    implementation("androidx.work:work-runtime-ktx:2.11.0")
-    implementation("androidx.biometric:biometric:1.1.0")
-    implementation("androidx.fragment:fragment-ktx:1.8.9")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.biometric:biometric:1.4.0")
+    implementation("androidx.fragment:fragment-ktx:1.9.1")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
@@ -225,17 +232,23 @@ dependencies {
     implementation("com.github.topjohnwu.libsu:service:6.0.0")
     implementation("com.github.topjohnwu.libsu:nio:6.0.0")
 
-    implementation("com.github.mwiede:jsch:2.28.6")
-    implementation("com.hierynomus:smbj:0.14.0")
-    implementation("commons-net:commons-net:3.12.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.mwiede:jsch:2.28.9")
+    implementation("com.hierynomus:smbj:0.15.0")
+    implementation("commons-net:commons-net:3.13.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
+    constraints {
+        implementation("com.google.guava:guava:33.8.0-android")
+        implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    }
     implementation("com.google.zxing:core:3.5.4")
     implementation("org.apache.commons:commons-compress:1.28.0")
-    implementation("org.tukaani:xz:1.10")
+    implementation("org.tukaani:xz:1.12")
+    // 2.12.0 removed levels 0, 2, 4, 6, 7 and 8. AF exposes every level, including AES ZIPs.
     implementation("net.lingala.zip4j:zip4j:2.11.6")
     // Offline streaming vaults; passwords and derived keys never enter persistent keysets.
     implementation("com.google.crypto.tink:tink-android:1.24.0")
-    implementation("com.github.junrar:junrar:7.6.0")
+    implementation("com.github.junrar:junrar:8.1.2")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0") {
         // Visual signatures do not use CMS or encrypted-PDF support. Keeping
         // those optional crypto providers out avoids adding an unrelated,
@@ -246,7 +259,7 @@ dependencies {
     }
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20260719")
+    testImplementation("org.json:json:20260814")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     androidTestImplementation("androidx.test:core-ktx:1.7.0")
     androidTestImplementation("androidx.test.ext:junit-ktx:1.3.0")

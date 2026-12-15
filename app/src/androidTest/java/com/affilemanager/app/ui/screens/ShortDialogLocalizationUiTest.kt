@@ -62,7 +62,7 @@ class ShortDialogLocalizationUiTest {
     @Test fun addShortcutFieldsUseTheWholeDialogAndActionsFitAcrossFourLanguages() {
         val language = mutableStateOf("en")
         compose.setContent {
-            val configuration = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale(language.value))) }
+            val configuration = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.forLanguageTag(language.value))) }
             val density = LocalDensity.current
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,

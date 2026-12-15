@@ -47,8 +47,8 @@ class NearbyGroupManageUiTest {
     @Test fun organizerCanReachDeviceManagementAndRemovalConfirmation() {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val store = androidx.lifecycle.ViewModelStore()
-        val organizer = NearbyPairing.create("192.168.1.10", 30010, "11111111", "Organizer")
-        val member = NearbyPairing.create("192.168.1.11", 30011, "22222222", "Peer phone")
+        val organizer = NearbyPairing.create("192.168.1.10", 30010, "11111111." + "A".repeat(43), "Organizer")
+        val member = NearbyPairing.create("192.168.1.11", 30011, "22222222." + "A".repeat(43), "Peer phone")
         val invite = NearbyGroupInvite(organizer, "Home")
         val language = mutableStateOf("en")
         try {
@@ -57,7 +57,7 @@ class NearbyGroupManageUiTest {
             val vm = MainViewModel(app).also { store.put("group-manage-test", it) }
             compose.setContent {
                 val activeLanguage = language.value
-                val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale(activeLanguage))) }
+                val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.forLanguageTag(activeLanguage))) }
                 val density = LocalDensity.current
                 CompositionLocalProvider(
                     LocalConfiguration provides config,

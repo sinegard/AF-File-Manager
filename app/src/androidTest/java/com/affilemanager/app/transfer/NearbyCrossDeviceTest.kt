@@ -18,15 +18,17 @@ import java.net.InetAddress
 import java.security.MessageDigest
 import java.util.UUID
 
-/** Opt-in two-emulator validation. Normal connected suites skip it without afCrossRole. */
+/** Opt-in validation on a shared private test network. Use the actual receiver IPv4 and
+ * the public afCrossPin from its instrumentation status, not a localhost forward. */
 class NearbyCrossDeviceTest {
     @Test fun android8SenderStreamsThirtyMegabytesToNewAndroidReceiver() = runBlocking {
         val arguments = InstrumentationRegistry.getArguments()
         when (val role = arguments.getString("afCrossRole")) {
             "receiver" -> receive()
             "sender" -> send(
-                host = arguments.getString("afCrossHost") ?: "10.0.2.2",
-                port = arguments.getString("afCrossPort")?.toIntOrNull() ?: HOST_FORWARD_PORT,
+                host = requireNotNull(arguments.getString("afCrossHost")),
+                port = arguments.getString("afCrossPort")?.toIntOrNull() ?: RECEIVER_PORT,
+                pin = requireNotNull(arguments.getString("afCrossPin")),
             )
             null -> assumeTrue("Set afCrossRole to receiver or sender", false)
             else -> error("Unknown afCrossRole: $role")
@@ -36,15 +38,20 @@ class NearbyCrossDeviceTest {
     private suspend fun receive() {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val root = File(app.cacheDir, "cross-device-receiver-${UUID.randomUUID()}").apply { check(mkdirs()) }
-        val address = InetAddress.getByName("127.0.0.1") as Inet4Address
+        val address = java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+            .first { it is Inet4Address && it.isSiteLocalAddress }
         try {
             LanHttpServer(
                 rootDirectory = root,
                 bindAddress = address,
                 requestedPort = RECEIVER_PORT,
                 requestedCode = PAIRING_CODE,
+                requireSenderApproval = true,
             ).use { server ->
-                val session = server.start()
+                val session = server.startApprovedFixture()
+                InstrumentationRegistry.getInstrumentation().sendStatus(1, android.os.Bundle().apply {
+                    putString("afCrossPin", session.code.substringAfterLast('.'))
+                })
                 Log.i(LOG_TAG, "READY ${session.address}:${session.port}")
                 val received = File(root, FILE_NAME)
                 withTimeout(CROSS_TIMEOUT_MILLIS) {
@@ -60,7 +67,7 @@ class NearbyCrossDeviceTest {
         }
     }
 
-    private suspend fun send(host: String, port: Int) {
+    private suspend fun send(host: String, port: Int, pin: String) {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val root = File(app.cacheDir, "cross-device-sender-${UUID.randomUUID()}").apply { check(mkdirs()) }
         val source = File(root, FILE_NAME)
@@ -71,7 +78,7 @@ class NearbyCrossDeviceTest {
             val prepared = app.graph.nearbySources.prepareLocalPaths(listOf(source.path)).getOrThrow()
             NearbyTransferController.start(
                 app,
-                NearbyPairing.create(host, port, PAIRING_CODE, "API 36 receiver"),
+                NearbyPairing.create(host, port, "$PAIRING_CODE.$pin", "API 36 receiver"),
                 prepared,
             )
             val finished = withTimeout(CROSS_TIMEOUT_MILLIS) {
@@ -126,7 +133,6 @@ class NearbyCrossDeviceTest {
         const val PAIRING_CODE = "12345678"
         const val FILE_NAME = "android8-to-new.mp4"
         const val RECEIVER_PORT = 19_090
-        const val HOST_FORWARD_PORT = 19_091
         const val BLOCK_BYTES = 256 * 1_024
         const val BLOCK_COUNT = 120
         const val FILE_BYTES = BLOCK_BYTES.toLong() * BLOCK_COUNT

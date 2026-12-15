@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.affilemanager.app.AFFileManagerApplication
 import com.affilemanager.app.transfer.*
+import com.affilemanager.app.ui.theme.AFFileManagerTheme
 import com.affilemanager.app.uiAuditDirectory
 import org.junit.Assert.*
 import org.junit.Rule
@@ -60,7 +61,7 @@ class NearbySenderConsentUiTest {
     @Test fun largeTextEnglishLithuanianAndRtlKeepSeparateReadableDecisionControls() {
         var language by mutableStateOf("en")
         compose.setContent {
-            val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale(language))) }
+            val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.forLanguageTag(language))) }
             val density = LocalDensity.current
             CompositionLocalProvider(LocalConfiguration provides config, LocalDensity provides Density(density.density, 1.8f),
                 LocalLayoutDirection provides if (language == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -85,9 +86,13 @@ class NearbySenderConsentUiTest {
         var open by mutableStateOf(true)
         var connects = 0
         val device = NearbyDiscoveredDevice("AF owned", "Owned receiver", "Android", "192.168.1.20", 8080)
-        compose.setContent { MaterialTheme { if (open) NearbyPrivateCodeDialog(device, { open = false }) { connects++ } } }
+        compose.setContent { AFFileManagerTheme {
+            if (open) NearbyPrivateCodeDialog(device, { open = false }) { connects++ }
+        } }
         compose.onNodeWithTag("nearby_private_code_connect").assertIsNotEnabled()
         compose.onNodeWithTag("nearby_private_code").performTextInput("12345678")
+        compose.onNodeWithTag("nearby_private_code_connect").assertIsNotEnabled()
+        compose.onNodeWithTag("nearby_private_code").performTextInput("." + "A".repeat(43))
         compose.onNodeWithTag("nearby_private_code_connect").assertIsEnabled()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { assertEquals(0, connects) }
@@ -96,10 +101,13 @@ class NearbySenderConsentUiTest {
     @Test fun privateCodeEntryPreservesTheSameMaximumAsExistingQrAndManualPairing() {
         var length: Int? = null
         val device = NearbyDiscoveredDevice("AF owned", "Owned receiver", "Android", "192.168.1.20", 8080)
-        compose.setContent { MaterialTheme { NearbyPrivateCodeDialog(device, {}) { length = it.code.length } } }
-        compose.onNodeWithTag("nearby_private_code").performTextInput("x".repeat(LanTransferOptions.MAX_PASSWORD_LENGTH))
+        compose.setContent { AFFileManagerTheme {
+            NearbyPrivateCodeDialog(device, {}) { length = it.code.length }
+        } }
+        val code = "x".repeat(LanTransferOptions.MAX_PASSWORD_LENGTH) + "." + "A".repeat(43)
+        compose.onNodeWithTag("nearby_private_code").performTextInput(code)
         compose.onNodeWithTag("nearby_private_code_connect").performClick()
-        compose.runOnIdle { assertEquals(LanTransferOptions.MAX_PASSWORD_LENGTH, length) }
+        compose.runOnIdle { assertEquals(code.length, length) }
     }
 
     private fun capture(name: String) {

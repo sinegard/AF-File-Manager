@@ -84,16 +84,15 @@ object WifiDirectController {
         }
     }
 
-    fun permissionForSdk(sdk: Int): String =
-        if (sdk >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.NEARBY_WIFI_DEVICES
-        else Manifest.permission.ACCESS_FINE_LOCATION
-
-    fun permissionsForSdk(sdk: Int): Array<String> =
-        if (sdk >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+    fun requiredPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
         else arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun hasPermission(context: Context, sdk: Int = Build.VERSION.SDK_INT): Boolean =
-        ContextCompat.checkSelfPermission(context, permissionForSdk(sdk)) == PackageManager.PERMISSION_GRANTED
+    fun hasPermission(context: Context): Boolean {
+        val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.NEARBY_WIFI_DEVICES
+            else Manifest.permission.ACCESS_FINE_LOCATION
+        return ContextCompat.checkSelfPermission(context, required) == PackageManager.PERMISSION_GRANTED
+    }
 
     @SuppressLint("MissingPermission")
     fun createGroup(context: Context) = onMain {

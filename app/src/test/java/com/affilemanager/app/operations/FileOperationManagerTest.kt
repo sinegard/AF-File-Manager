@@ -10,6 +10,26 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FileOperationManagerTest {
+    @Test fun timeoutStopsActiveAndQueuedWorkWithoutChangingFinishedHistory() = runTest {
+        val manager = FileOperationManager(backgroundScope)
+        val done = manager.submit("already complete") {}.getOrThrow()
+        runCurrent()
+        val running = manager.submit("active") { kotlinx.coroutines.awaitCancellation() }.getOrThrow()
+        var touched = false
+        val waiting = manager.submit("queued") { touched = true }.getOrThrow()
+        runCurrent()
+        manager.cancelPendingOperations()
+        runCurrent()
+        val results = manager.operations.value.associate { it.id to it.status }
+        assertEquals(OperationStatus.SUCCEEDED, results[done])
+        assertEquals(OperationStatus.CANCELLED, results[running])
+        assertEquals(OperationStatus.CANCELLED, results[waiting])
+        assertTrue(!touched)
+        val next = manager.submit("new work") {}.getOrThrow()
+        runCurrent()
+        assertEquals(OperationStatus.SUCCEEDED, manager.operations.value.single { it.id == next }.status)
+    }
+
     @Test fun fastFailuresStayVisibleUntilAcknowledgedButRestoredHistoryDoesNotReappear() = runTest {
         val manager = FileOperationManager(backgroundScope)
         manager.restore(listOf(OperationSnapshot("old", "old error", OperationStatus.FAILED)))

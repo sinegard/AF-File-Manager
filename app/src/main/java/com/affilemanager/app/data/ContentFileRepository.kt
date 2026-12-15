@@ -1,5 +1,6 @@
 package com.affilemanager.app.data
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -58,7 +59,7 @@ class ContentFileRepository(
 
     suspend fun delete(uriText: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val uri = Uri.parse(uriText)
+            val uri = uriText.toUri()
             require(uri.scheme == "content") { "Palaikomos tik Android content nuorodos" }
             val deleted = if (DocumentsContract.isDocumentUri(context, uri)) {
                 DocumentsContract.deleteDocument(context.contentResolver, uri)

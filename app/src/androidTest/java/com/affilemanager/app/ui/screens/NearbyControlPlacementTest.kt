@@ -43,7 +43,7 @@ class NearbyControlPlacementTest {
         try {
             NearbyGroupController.leave()
             compose.setContent {
-                val configuration = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale(language.value))) }
+                val configuration = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.forLanguageTag(language.value))) }
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalConfiguration provides configuration,
                     LocalDensity provides Density(density.density, 1.5f),

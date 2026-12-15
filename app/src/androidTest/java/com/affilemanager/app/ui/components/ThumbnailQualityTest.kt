@@ -21,7 +21,7 @@ import java.io.File
 class ThumbnailQualityTest {
     @org.junit.Test fun tinySourceKeepsItsPixelsWithoutInflatingItsCachedBitmap(): Unit = kotlinx.coroutines.runBlocking {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<com.affilemanager.app.AFFileManagerApplication>()
-        val file = java.io.File(app.cacheDir, "AF-tiny-thumbnail-${System.nanoTime()}.png")
+        val file = java.io.File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "AF-tiny-thumbnail-${System.nanoTime()}.png")
         val source = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
         source.eraseColor(android.graphics.Color.BLUE)
         try {
@@ -75,7 +75,7 @@ class ThumbnailQualityTest {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 width = FileVisualRules.boundedDimension(with(density) { 200.dp.roundToPx() })
                 height = FileVisualRules.boundedDimension(with(density) { 100.dp.roundToPx() })
-                LocalFileVisual(entry, 48.dp, 48.dp, true, Modifier.size(200.dp, 100.dp))
+                LocalFileVisual(entry, 48.dp, 48.dp, showThumbnails = true, modifier = Modifier.size(200.dp, 100.dp))
             } }
             compose.waitUntil(10_000) {
                 FileVisualLoader.peek(FileVisualRules.localCacheKey(entry.absolutePath, entry.modifiedAtMillis, entry.sizeBytes,
@@ -102,7 +102,7 @@ class ThumbnailQualityTest {
     }
 
     @Test fun thinImagesUseBoundedOutputAndPreserveTransparentPixels() = runBlocking {
-        val file = File(app.filesDir, "thin-quality-${System.nanoTime()}.png")
+        val file = File(java.io.File(app.filesDir, "visual-crops").apply { mkdirs() }, "thin-quality-${System.nanoTime()}.png")
         val bitmap = Bitmap.createBitmap(16_000, 128, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.TRANSPARENT)
         try {
@@ -121,7 +121,7 @@ class ThumbnailQualityTest {
     }
 
     private fun fixture(): File {
-        val file = File(app.filesDir, "quality-${System.nanoTime()}.png")
+        val file = File(java.io.File(app.filesDir, "visual-crops").apply { mkdirs() }, "quality-${System.nanoTime()}.png")
         val bitmap = Bitmap.createBitmap(1600, 900, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.GREEN)
         file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }

@@ -1,5 +1,6 @@
 package com.affilemanager.app.data
 
+import com.affilemanager.app.core.commitChanges
 import android.content.ContentResolver
 import android.content.Context
 import android.os.Bundle
@@ -68,7 +69,7 @@ class RecentFileRepository(
                 put(JSONObject().put("path", storedPath).put("recordedAt", timestamp))
             }
         }
-        check(preferences.edit().putString(key, array.toString()).commit()) {
+        check(preferences.commitChanges { putString(key, array.toString()) }) {
             "Naujausių failų įrašo išsaugoti nepavyko"
         }
     }

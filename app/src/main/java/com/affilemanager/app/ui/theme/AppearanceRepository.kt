@@ -1,5 +1,7 @@
 package com.affilemanager.app.ui.theme
 
+import androidx.core.content.edit
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,7 +100,7 @@ class AppearanceRepository(context: Context) {
         val normalized = AppearanceRules.normalizeInterfaceScale(percent)
         val updated = mutableSettings.value.copy(interfaceScalePercent = normalized)
         if (updated == mutableSettings.value) return
-        preferences.edit().putInt("interface_scale_percent", normalized).apply()
+        preferences.edit { putInt("interface_scale_percent", normalized) }
         mutableSettings.value = updated
     }
 
@@ -112,21 +114,21 @@ class AppearanceRepository(context: Context) {
         val updated = transform(mutableSettings.value)
         if (updated == mutableSettings.value) return
         check(
-            preferences.edit()
-                .putString(KEY_THEME_MODE, updated.themeMode.name)
-                .putString(KEY_COLOR_PALETTE, updated.colorPalette.name)
-                .putBoolean(KEY_AMOLED_BLACK, updated.amoledBlack)
-                .putLong("wallpaper_revision", updated.wallpaperRevision)
-                .putInt("card_transparency", updated.cardTransparency)
-                .putInt("wallpaper_shading", updated.wallpaperShading)
-                .putBoolean("transparent_menus", updated.transparentMenus)
-                .putBoolean("automatic_dual_pane", updated.automaticDualPane)
-                .putBoolean(KEY_SHOW_FILE_LOCATIONS_HEADER, updated.showFileLocationsHeader)
-                .putBoolean(KEY_BROWSER_BARS_AT_BOTTOM, updated.browserBarsAtBottom)
-                .putInt("interface_scale_percent", updated.interfaceScalePercent)
-                .putString("custom_colors_v1", updated.customColors.values().take(5).joinToString(",", transform = CustomThemeRules::hex))
-                .putString("custom_colors_v2", updated.customColors.values().joinToString(",", transform = CustomThemeRules::hex))
-                .commit(),
+            preferences.commitChanges {
+                putString(KEY_THEME_MODE, updated.themeMode.name)
+                putString(KEY_COLOR_PALETTE, updated.colorPalette.name)
+                putBoolean(KEY_AMOLED_BLACK, updated.amoledBlack)
+                putLong("wallpaper_revision", updated.wallpaperRevision)
+                putInt("card_transparency", updated.cardTransparency)
+                putInt("wallpaper_shading", updated.wallpaperShading)
+                putBoolean("transparent_menus", updated.transparentMenus)
+                putBoolean("automatic_dual_pane", updated.automaticDualPane)
+                putBoolean(KEY_SHOW_FILE_LOCATIONS_HEADER, updated.showFileLocationsHeader)
+                putBoolean(KEY_BROWSER_BARS_AT_BOTTOM, updated.browserBarsAtBottom)
+                putInt("interface_scale_percent", updated.interfaceScalePercent)
+                putString("custom_colors_v1", updated.customColors.values().take(5).joinToString(",", transform = CustomThemeRules::hex))
+                putString("custom_colors_v2", updated.customColors.values().joinToString(",", transform = CustomThemeRules::hex))
+            },
         ) { "Appearance settings could not be saved" }
         mutableSettings.value = updated
     }

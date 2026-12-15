@@ -1,5 +1,6 @@
 package com.affilemanager.app.transfer
 
+import androidx.core.graphics.scale
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
@@ -18,7 +19,7 @@ internal object NearbyGroupBanner {
         val width = minOf(bitmap.width, (bitmap.height * ratio).toInt()).coerceAtLeast(1)
         val height = minOf(bitmap.height, (bitmap.width / ratio).toInt()).coerceAtLeast(1)
         val region = Bitmap.createBitmap(bitmap, (bitmap.width - width) / 2, (bitmap.height - height) / 2, width, height)
-        val scaled = Bitmap.createScaledBitmap(region, if (highQuality) HIGH_WIDTH else WIDTH, if (highQuality) HIGH_HEIGHT else HEIGHT, true)
+        val scaled = region.scale(if (highQuality) HIGH_WIDTH else WIDTH, if (highQuality) HIGH_HEIGHT else HEIGHT, true)
         return try {
             val output = ByteArrayOutputStream()
             // Re-encoding strips EXIF. Bound even noisy images rather than growing the protocol.

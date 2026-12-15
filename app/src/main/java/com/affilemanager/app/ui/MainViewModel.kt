@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui
 
+import androidx.core.net.toUri
 import com.affilemanager.app.ui.localization.appString
 import com.affilemanager.app.ui.localization.appLanguageContext
 import com.affilemanager.app.media.editing.MediaExportEngine
@@ -17,6 +18,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.affilemanager.app.AFFileManagerApplication
 import com.affilemanager.app.R
+import com.affilemanager.app.cleanup.CopyArea
 import com.affilemanager.app.advanced.AdvancedAccessMode
 import com.affilemanager.app.advanced.AdvancedAccessBackend
 import com.affilemanager.app.advanced.AdvancedAccessState
@@ -288,6 +290,8 @@ data class DeviceCleanupUiState(
     val snapshot: DeviceCleanupSnapshot? = null,
     val error: String? = null,
 )
+
+enum class CleanupReviewTarget { OVERVIEW, TEMPORARY_FILES }
 
 private data class DeviceCleanupLoadResult(
     val snapshot: DeviceCleanupSnapshot,
@@ -726,8 +730,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _fileCategory = MutableStateFlow(FileCategoryUiState())
     val fileCategory: StateFlow<FileCategoryUiState> = _fileCategory.asStateFlow()
 
-    private val _cleanupRequested = MutableStateFlow(false)
-    val cleanupRequested: StateFlow<Boolean> = _cleanupRequested.asStateFlow()
+    private val _cleanupRequested = MutableStateFlow<CleanupReviewTarget?>(null)
+    val cleanupRequested = _cleanupRequested.asStateFlow()
 
     private val _deviceCleanup = MutableStateFlow(DeviceCleanupUiState())
     private var deviceCleanupJob: Job? = null
@@ -1967,9 +1971,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openSafAddress(requested: String) {
         viewModelScope.launch {
             graph.safFiles.resolveAddress(requested).fold(onSuccess = { entry ->
-                val uri = Uri.parse(requested)
+                val uri = requested.toUri()
                 val root = _safLocations.value.firstOrNull { location ->
-                    val saved = Uri.parse(location.uri)
+                    val saved = location.uri.toUri()
                     runCatching {
                         android.provider.DocumentsContract.isTreeUri(saved) && saved.authority == uri.authority &&
                             android.provider.DocumentsContract.getTreeDocumentId(saved) == android.provider.DocumentsContract.getTreeDocumentId(uri)
@@ -2799,7 +2803,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ?: application.packageManager.getPackageArchiveInfo(entry.absolutePath, 0)?.packageName
                 ?: error("Programos paketo nustatyti nepavyko")
             val intent = application.packageManager.getLaunchIntentForPackage(packageName)
-                ?: Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                ?: Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
             application.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { message(it.message ?: "Programos atidaryti nepavyko", true) }
     }
@@ -2899,8 +2903,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         openTrashBrowser()
     }
 
-    fun openCleanupFromHome() {
-        _cleanupRequested.value = true
+    fun openCleanupFromHome() = requestStorageCleanup(CleanupReviewTarget.OVERVIEW)
+
+    fun openTemporaryCleanup() {
+        closeDeviceCleanup()
+        requestStorageCleanup(CleanupReviewTarget.TEMPORARY_FILES)
+    }
+
+    private fun requestStorageCleanup(target: CleanupReviewTarget) {
         _section.value = AppSection.ANALYZE
         val activePath = activePanelState().path
         val normalizedActivePath = runCatching { File(activePath).absoluteFile.toPath().normalize() }.getOrNull()
@@ -2913,10 +2923,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ?.path
             ?: activePath
         analyze(analysisRoot)
+        _cleanupRequested.value = target
     }
 
     fun consumeCleanupRequest() {
-        _cleanupRequested.value = false
+        _cleanupRequested.value = null
     }
 
     fun setFileCategoryView(scope: CategoryStorageScope, mode: CategoryViewMode) {
@@ -3314,7 +3325,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun open(entry: FileEntry) = open(entry, null)
     fun openNearbyTransferEntry(entry: FileEntry) {
-        if (entry.absolutePath.startsWith("content://")) openExternalUri(Uri.parse(entry.absolutePath), null)
+        if (entry.absolutePath.startsWith("content://")) openExternalUri(entry.absolutePath.toUri(), null)
         else open(entry)
     }
     fun openWidgetMedia(entry: FileEntry, playback: InitialMediaPlayback) = open(entry, playback)
@@ -3635,7 +3646,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val result = when (session.origin) {
                     is EditOrigin.Local -> withContext(Dispatchers.IO) {
                         graph.editSessions.saveLocal(session, forceOverwrite).also { result ->
-                            if (result is EditSaveResult.Saved) graph.sharedStorageIndex.changed(listOf(File((session.origin as EditOrigin.Local).path)))
+                            if (result is EditSaveResult.Saved) graph.sharedStorageIndex.changed(listOf(File(session.origin.path)))
                         }
                     }
                     is EditOrigin.Content -> withContext(Dispatchers.IO) {
@@ -3694,7 +3705,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             is EditOrigin.Local -> {
                                 refreshPanel(PanelId.LEFT)
                                 refreshPanel(PanelId.RIGHT)
-                                refreshAdvancedBrowser((session.origin as EditOrigin.Local).path)
+                                refreshAdvancedBrowser(session.origin.path)
                             }
                             is EditOrigin.Remote -> refreshRemoteAfterEdit(session.origin.profileId, session.origin.path)
                             is EditOrigin.Privileged -> refreshAdvancedBrowser()
@@ -4921,7 +4932,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (compact.size > limit) {
             message("Vienu metu galima analizuoti iki $limit vietų", true)
         }
-        _cleanupRequested.value = false
+        _cleanupRequested.value = null
         _section.value = AppSection.ANALYZE
         startAnalysis(compact.take(limit).map(File::getAbsolutePath), allStorage = false)
     }
@@ -4958,7 +4969,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         analysisJob = viewModelScope.launch {
             try {
-                val analysis = graph.search.analyze(normalizedPaths) { progress ->
+                val volumes = _roots.value.ifEmpty { graph.localFiles.roots() }.map(StorageRoot::path)
+                val analysis = graph.search.analyze(normalizedPaths, storageVolumes = volumes) { progress ->
                     if (analysisRequestId == requestId) {
                         _analysisState.update { current ->
                             if (current.running && current.rootPaths == normalizedPaths) current.copy(progress = progress) else current
@@ -5101,6 +5113,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelAnalysis() {
         if (_analysisState.value.running.not()) return
+        consumeCleanupRequest()
         analysisRequestId += 1L
         analysisJob?.cancel()
         analysisJob = null
@@ -5161,54 +5174,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun trashAnalysisSelection(paths: Collection<String>, keepOneCopy: Boolean = true) {
         val state = _analysisState.value
+        val reviewed = state.analysis?.temporaryFiles.orEmpty().associateBy { it.entry.absolutePath }
         val rootPaths = state.rootPaths.ifEmpty { listOfNotNull(state.rootPath) }
-        val roots = runCatching { rootPaths.map { File(it).canonicalFile }.distinctBy(File::getAbsolutePath) }.getOrElse {
-            message("Analizės vieta nebepasiekiama", true)
+        if (rootPaths.isEmpty() || paths.isEmpty()) return
+        if (paths.size > 10_000) {
+            message("Vienu metu galima tvarkyti iki 10 000 elementų", true)
             return
         }
-        if (roots.isEmpty()) return
-        val selected = runCatching {
-            val requested = paths.distinct()
-            require(requested.size <= 10_000) { "Vienu metu galima tvarkyti iki 10 000 elementų" }
-            requested.asSequence()
+        val requested = paths.distinct()
+        graph.operationManager.submit("Pasirinkti failai keliami į šiukšlinę") {
+            val roots = rootPaths.map { File(it).canonicalFile }.distinct()
+            val selected = requested.asSequence()
                 .map(::File)
-                .map(FileSystemRules::nonSymbolicSource)
-                .filter(File::exists)
+                .map { file -> if (file.absolutePath in reviewed) file else FileSystemRules.nonSymbolicSource(file) }
+                .filter { it.absolutePath in reviewed || it.exists() }
                 .onEach { candidate ->
-                    require(AnalysisSelectionRules.canModify(roots, candidate)) {
+                    val allowed = if (candidate.absolutePath in reviewed) {
+                        roots.any { candidate.toPath().startsWith(it.toPath()) }
+                    } else AnalysisSelectionRules.canModify(roots, candidate)
+                    require(allowed) {
                         "Pasirinktas failas yra už analizuojamo aplanko ribų"
                     }
                 }
-                .sortedBy { it.absolutePath.length }
-                .fold(mutableListOf<File>()) { accepted, candidate ->
-                    if (accepted.none { parent -> FileSystemRules.isContained(parent, candidate) }) accepted += candidate
-                    accepted
-                }
                 .toList()
-        }.getOrElse {
-            message(it.message ?: "Valymo pasirinkimas netinkamas", true)
-            return
-        }
-        if (selected.isEmpty()) return
-        val protected = com.affilemanager.app.operations.CleanupCopyProtection.select(selected,
-            state.duplicates.map { it.paths } + state.similarImages.map { group -> group.files.map { it.absolutePath } },
-            keepOneCopy = keepOneCopy)
-        val retainedRoots = protected.retained
-        val movable = protected.movable
-        if (movable.isEmpty()) {
-            message("Iš kiekvienos vienodų ar panašių failų grupės palikite bent vieną failą", true)
-            return
-        }
-        graph.operationManager.submit("Pasirinkti failai keliami į šiukšlinę") {
+                .let(FileSystemRules::compactSourceRoots)
+            require(selected.isNotEmpty()) { "Nepasirinkta failų" }
+            val (movable, retainedRoots) = com.affilemanager.app.operations.CleanupCopyProtection.select(selected,
+                state.duplicates.map { it.paths } + state.similarImages.map { group -> group.files.map { it.absolutePath } },
+                keepOneCopy = keepOneCopy)
+            require(movable.isNotEmpty()) { "Iš kiekvienos vienodų ar panašių failų grupės palikite bent vieną failą" }
             if (retainedRoots.isNotEmpty()) note("Iš kiekvienos vienodų ar panašių failų grupės palikite bent vieną failą")
-            graph.trash.moveToTrash(movable.map(File::getAbsolutePath), this)
-            if (retainedRoots.isNotEmpty()) message("Iš kiekvienos vienodų ar panašių failų grupės palikite bent vieną failą")
-            val removedPaths = movable.asSequence()
-                .filterNot(File::exists)
-                .map(File::getAbsolutePath)
-                .toList()
-            if (removedPaths.isNotEmpty()) {
-                _analysisState.update { current -> AnalysisResultPruner.prune(current, removedPaths) }
+            try {
+                graph.trash.moveToTrash(movable.map(File::getAbsolutePath), this, reviewed)
+                if (retainedRoots.isNotEmpty()) message("Iš kiekvienos vienodų ar panašių failų grupės palikite bent vieną failą")
+            } finally {
+                val removed = movable.filterNot(File::exists).map(File::getAbsolutePath)
+                val stale = movable.mapNotNull { reviewed[it.absolutePath] }
+                    .filterNot { it.isUnchanged(it.entry.file) }.toSet()
+                if (removed.isNotEmpty() || stale.isNotEmpty()) _analysisState.update { current ->
+                    val pruned = AnalysisResultPruner.prune(current, removed)
+                    val analysis = pruned.analysis
+                    if (stale.isEmpty() || analysis == null) pruned else
+                        pruned.copy(analysis = analysis.copy(temporaryFiles = analysis.temporaryFiles.filterNot(stale::contains)))
+                }
             }
         }.onFailure { message(it.message ?: "Valymo pradėti nepavyko", true) }
     }
@@ -5586,15 +5594,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val target = _preview.value
         val archive = target.archiveFile() ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            val stage = File(getApplication<Application>().cacheDir, "archive-share-${UUID.randomUUID()}")
             runCatching {
-                withArchivePassword(archive) { graph.archives.extractEntries(archive, entryPaths, stage, password = it) }
-                val files = stage.walkTopDown().filter(File::isFile).take(MAX_ARCHIVE_SHARE_FILES + 1).toList()
-                require(files.isNotEmpty()) { "Pasirinktuose archyvo įrašuose nėra failų" }
-                require(files.size <= MAX_ARCHIVE_SHARE_FILES) { "Pasirinkta per daug archyvo failų bendrinimui" }
-                graph.localShare.sharePrepared(files).getOrThrow()
+                graph.operationCopies.withStage(CopyArea.ARCHIVE_SHARE) { stage ->
+                    withArchivePassword(archive) { graph.archives.extractEntries(archive, entryPaths, stage, password = it) }
+                    val files = stage.walkTopDown().filter(File::isFile).take(MAX_ARCHIVE_SHARE_FILES + 1).toList()
+                    require(files.isNotEmpty()) { "Pasirinktuose archyvo įrašuose nėra failų" }
+                    require(files.size <= MAX_ARCHIVE_SHARE_FILES) { "Pasirinkta per daug archyvo failų bendrinimui" }
+                    graph.localShare.sharePrepared(files).getOrThrow()
+                }
             }.onFailure { message(it.message ?: "Archyvo įrašų bendrinti nepavyko", true) }
-            stage.deleteRecursively()
         }
     }
 
@@ -5680,17 +5688,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (selected.isEmpty()) return
         viewModelScope.launch {
             val result = if (state.category == FileCategory.INSTALLED_APPS) {
-                val temporaryRoot = File(getApplication<Application>().cacheDir, "installed-share-${UUID.randomUUID()}")
                 runCatching {
-                    require(temporaryRoot.mkdirs()) { "Laikinos APK vietos sukurti nepavyko" }
-                    val staged = selected.mapIndexed { index, entry ->
-                        val appDirectory = File(temporaryRoot, index.toString()).apply {
-                            require(mkdirs()) { "Laikinos APK vietos sukurti nepavyko" }
+                    graph.operationCopies.withStage(CopyArea.APK_SHARE) { temporaryRoot ->
+                        val staged = selected.mapIndexed { index, entry ->
+                            val appDirectory = File(temporaryRoot, index.toString()).apply {
+                                require(mkdir()) { "Laikinos APK vietos sukurti nepavyko" }
+                            }
+                            graph.fileCategories.stageInstalledApp(entry, appDirectory)
                         }
-                        graph.fileCategories.stageInstalledApp(entry, appDirectory)
+                        graph.localShare.sharePrepared(staged).getOrThrow()
                     }
-                    graph.localShare.sharePrepared(staged).getOrThrow()
-                }.also { temporaryRoot.deleteRecursively() }
+                }
             } else {
                 graph.localShare.share(selected.map(FileEntry::absolutePath))
             }
@@ -6050,7 +6058,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             val application = getApplication<Application>()
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(Uri.parse(entry.uri), entry.mimeType ?: "application/octet-stream")
+                setDataAndType(entry.uri.toUri(), entry.mimeType ?: "application/octet-stream")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             runCatching {
@@ -7549,7 +7557,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         syncPreviewJob?.cancel()
         retireRemoteConnections(remoteTabs.remove(remoteTabs.all()))
         activeRemoteConnection = null
-        super.onCleared()
     }
 
     private fun savedThumbnailMode(directoryIdentity: String): Boolean = runCatching {
@@ -7950,13 +7957,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun saveContentOrigin(session: EditSession, forceOverwrite: Boolean): EditSaveResult {
         val origin = session.origin as? EditOrigin.Content ?: error("Edit session is not a content URI")
-        val uri = Uri.parse(origin.uri)
+        val uri = origin.uri.toUri()
         val current = currentContentRevision(uri)
         if (!forceOverwrite && !session.originRevision.hasSameContent(current)) {
             return EditSaveResult.Conflict(EditConflict(origin.label, session.originRevision, current))
         }
         require(origin.canWrite) { "Originalas skirtas tik skaityti; naudokite „Išsaugoti kaip“" }
-        val verified = writeContentDestination(session, uri)
+        val verified = writeContentDestination(session, uri, requireNotNull(current) { "Originalus failas pasikeitė" })
         require(session.workingRevision.hasSameContent(verified)) { "Išsaugoto failo patikra nepavyko" }
         return EditSaveResult.Saved(verified)
     }
@@ -7982,22 +7989,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
-    private suspend fun writeContentDestination(session: EditSession, destination: Uri): FileRevision {
+    private suspend fun writeContentDestination(
+        session: EditSession,
+        destination: Uri,
+        expected: FileRevision? = null,
+    ): FileRevision {
         require(destination.scheme == "content") { "Pasirinkta vieta neįrašoma per Android dokumentų sistemą" }
         val resolver = getApplication<Application>().contentResolver
-        graph.editSessions.writeWorkingCopy(session) {
-            openContentOutput(resolver, destination)
-        }
-        com.affilemanager.app.thumbnail.ThumbnailInvalidation.documents(listOf(destination.toString()))
-        return graph.editSessions.revisionFromStream(modifiedAtMillis = null) {
-            resolver.openInputStream(destination) ?: throw FileNotFoundException("Išsaugoto failo patikrinti nepavyko")
+        val before = expected ?: requireNotNull(currentContentRevision(destination)) { "Išsaugoto failo patikrinti nepavyko" }
+        return try {
+            graph.editSessions.saveDocument(
+                session, File(getApplication<Application>().noBackupFilesDir, "document-recovery"),
+                destination.toString(), before,
+                read = { resolver.openInputStream(destination) ?: throw FileNotFoundException("Išsaugoto failo patikrinti nepavyko") },
+                write = { openContentOutput(resolver, destination) },
+            )
+        } finally {
+            com.affilemanager.app.thumbnail.ThumbnailInvalidation.documents(listOf(destination.toString()))
         }
     }
 
     private fun openContentOutput(resolver: ContentResolver, uri: Uri): java.io.OutputStream {
-        val readWriteTruncateOutput = runCatching { resolver.openOutputStream(uri, "rwt") }.getOrNull()
-        return readWriteTruncateOutput
-            ?: runCatching { resolver.openOutputStream(uri, "wt") }.getOrNull()
+        return resolver.openOutputStream(uri, "wt")
             ?: throw FileNotFoundException("Pasirinkta vieta nesuteikė įrašomo srauto")
     }
 

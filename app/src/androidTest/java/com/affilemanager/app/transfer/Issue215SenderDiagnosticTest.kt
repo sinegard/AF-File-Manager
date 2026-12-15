@@ -136,9 +136,9 @@ class Issue215SenderDiagnosticTest {
         val source = payload(root, 30)
         val before = hash(source)
         val destination = File(root, "received").apply { check(mkdir()) }
-        LanHttpServer(destination, localAddress(), requestedCode = "12345678").use { server ->
+        LanHttpServer(destination, localAddress(), requireSenderApproval = true, requestedCode = "12345678").use { server ->
             try {
-                val session = server.start()
+                val session = server.startApprovedFixture()
                 val peer = NearbyPairing.create(session.address, session.port, session.code)
                 val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", source)
                 send(app, peer, app.graph.nearbySources.prepareContentUris(listOf(uri), copyToPrivateStage = false).getOrThrow())
@@ -162,12 +162,12 @@ class Issue215SenderDiagnosticTest {
         val before = hash(source)
         val destination = File(root, "received").apply { check(mkdir()) }
         val commits = AtomicInteger()
-        LanHttpServer(destination, localAddress(), requestedCode = "12345678", onMutation = {
+        LanHttpServer(destination, localAddress(), requireSenderApproval = true, requestedCode = "12345678", onMutation = {
             commits.incrementAndGet()
             throw java.io.IOException("injected callback failure must not undo the committed file")
         }).use { server ->
             try {
-                val session = server.start()
+                val session = server.startApprovedFixture()
                 val peer = NearbyPairing.create(session.address, session.port, session.code)
                 send(app, peer, app.graph.nearbySources.prepareLocalPaths(listOf(source.path)).getOrThrow())
                 assertEquals(NearbyTransferStatus.COMPLETED, finish().status)
@@ -212,7 +212,7 @@ class Issue215SenderDiagnosticTest {
             .executeShellCommand(command).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { input -> input.readBytes().toString(Charsets.UTF_8) } }
         try {
             NearbyTransferController.connection.clear(); NearbyTransferController.clearFinished()
-            val peer = NearbyPairing.create("10.0.2.2", requireNotNull(port), "12345678")
+            val peer = NearbyPairing.create("10.0.2.2", requireNotNull(port), "12345678." + requireNotNull(InstrumentationRegistry.getArguments().getString("issue215HostPin")))
             send(app, peer, app.graph.nearbySources.prepareLocalPaths(listOf(source.path)).getOrThrow())
             withTimeout(15_000) { while (NearbyTransferController.state.value.sentBytes < 1_048_576) delay(25) }
             shell("input keyevent 223")
@@ -287,7 +287,7 @@ class Issue215SenderDiagnosticTest {
         check(android.os.Build.MODEL.contains("sdk", ignoreCase = true))
         return ApplicationProvider.getApplicationContext()
     }
-    private fun fixtureRoot(app: AFFileManagerApplication) = File(app.cacheDir, "issue215-${UUID.randomUUID()}").apply { check(mkdir()) }
+    private fun fixtureRoot(app: AFFileManagerApplication) = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "issue215-${UUID.randomUUID()}").apply { check(mkdir()) }
     private fun payload(root: File, mebibytes: Int) = File(root, "video.mp4").apply {
         val block = ByteArray(65_536) { (it % 251).toByte() }
         outputStream().use { output -> repeat(mebibytes * 16) { output.write(block) } }
@@ -311,7 +311,7 @@ class Issue215SenderDiagnosticTest {
         delay(900)
         NearbyTransferController.connection.clear()
         NearbyTransferController.clearFinished()
-        check(root.canonicalPath.startsWith(File(app.cacheDir, "issue215-").canonicalPath))
+        check(root.canonicalPath.startsWith(File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "issue215-").canonicalPath))
         root.deleteRecursively()
     }
 
@@ -329,7 +329,8 @@ class Issue215SenderDiagnosticTest {
         @Volatile var lostAtNanos = 0L
         @Volatile var cancelAfterLossMillis = -1L
         private val running = AtomicBoolean(true)
-        private val server = ServerSocket(0, 8, localAddress()).apply { soTimeout = 1_000 }
+        private val listener = fixtureListener(localAddress(), 8)
+        private val server = listener.socket.apply { soTimeout = 1_000 }
         private val pool = Executors.newFixedThreadPool(4)
         private val sockets = ConcurrentHashMap.newKeySet<Socket>()
         init {
@@ -347,7 +348,7 @@ class Issue215SenderDiagnosticTest {
                 }
             }
         }
-        fun peer() = NearbyPairing.create(server.inetAddress.hostAddress!!, server.localPort, "12345678")
+        fun peer() = NearbyPairing.create(server.inetAddress.hostAddress!!, server.localPort, listener.code)
         private fun handle(socket: Socket) {
             socket.soTimeout = 15_000
             val input = socket.getInputStream().buffered()

@@ -49,8 +49,8 @@ class Issue215ForeignMediaDiagnosticTest {
                     NearbyTransferController.clearFinished()
                     val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
                         .first { it is Inet4Address && it.isSiteLocalAddress }
-                    LanHttpServer(root, address).use { server ->
-                        val session = server.start()
+                    LanHttpServer(root, address, requireSenderApproval = true).use { server ->
+                        val session = server.startApprovedFixture()
                         val peer = NearbyPairing.create(session.address, session.port, session.code)
                         val prepared = app.graph.nearbySources.prepareLocalPaths(listOf(source.path)).getOrThrow()
                         val visibleBefore = File(root, "received.mp4").exists()

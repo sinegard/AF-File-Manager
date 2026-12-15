@@ -39,7 +39,7 @@ public final class ReceiverConsentRuntimeVerifier {
         if (address == null) throw new AssertionError("No private test interface");
         int port;
         try (ServerSocket reserved = new ServerSocket(0, 1, address)) { port = reserved.getLocalPort(); }
-        String origin = "http://" + address.getHostAddress() + ":" + port;
+        String origin = "https://" + address.getHostAddress() + ":" + port;
         Intent launch = new Intent(Intent.ACTION_MAIN).setClassName(context, "com.affilemanager.app.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         test.runOnMainSync(() -> context.startActivity(launch));
         String stage = "start";
@@ -86,7 +86,7 @@ public final class ReceiverConsentRuntimeVerifier {
             // Phone receiving uses a fresh ephemeral port. Rebinding the fixture's
             // fixed old port can fail in TIME_WAIT and does not test consent at all.
             try (ServerSocket reserved = new ServerSocket(0, 1, address)) { port = reserved.getLocalPort(); }
-            origin = "http://" + address.getHostAddress() + ":" + port;
+            origin = "https://" + address.getHostAddress() + ":" + port;
             start(test, root, port, address.getHostAddress());
             waitHttp(origin);
             need(http(origin, "/upload?name=stale.txt", expected, accepted.cookie, null, false).code == 401, "Old grant survived restart");
@@ -116,11 +116,12 @@ public final class ReceiverConsentRuntimeVerifier {
     }
     private static void stop(Context context) { context.startService(new Intent().setClassName(context, SERVICE).setAction("com.affilemanager.app.action.STOP_LAN_TRANSFER")); }
     private static Reply login(String origin, String name) throws Exception {
-        String form = "code=" + SECRET + "&client=" + UUID.randomUUID().toString().replace("-", "") + "&name=" + URLEncoder.encode(name, "UTF-8");
+        String form = "code=" + OwnedReceiver.code(origin) + "&client=" + UUID.randomUUID().toString().replace("-", "") + "&name=" + URLEncoder.encode(name, "UTF-8");
         return http(origin, "/login", form.getBytes(StandardCharsets.UTF_8), null, null, true);
     }
     private static Reply http(String origin, String path, byte[] body, String cookie, String ticket, boolean modern) throws Exception {
-        HttpURLConnection request = (HttpURLConnection) new URL(origin + path).openConnection();
+        javax.net.ssl.HttpsURLConnection request = (javax.net.ssl.HttpsURLConnection) new URL(origin + path).openConnection();
+        request.setSSLSocketFactory(OwnedReceiver.sockets(origin));
         request.setConnectTimeout(2000); request.setReadTimeout(3000); request.setInstanceFollowRedirects(false);
         if (cookie != null) request.setRequestProperty("Cookie", cookie);
         if (ticket != null) request.setRequestProperty("X-AF-Approval-Request", ticket);
@@ -134,7 +135,7 @@ public final class ReceiverConsentRuntimeVerifier {
     }
     private static void waitHttp(String origin) throws Exception {
         long end = SystemClock.elapsedRealtime() + 15000;
-        do { try { if (http(origin, "/", null, null, null, false).code == 401) return; } catch (IOException ignored) {} SystemClock.sleep(100); } while (SystemClock.elapsedRealtime() < end);
+        do { try { if (http(origin, "/", null, null, null, false).code == 401) return; } catch (IOException | IllegalStateException ignored) {} SystemClock.sleep(100); } while (SystemClock.elapsedRealtime() < end);
         throw new AssertionError("Phone receiver did not start");
     }
     private static Reply waitStatus(String origin, String ticket, int code) throws Exception {
@@ -157,7 +158,10 @@ public final class ReceiverConsentRuntimeVerifier {
         } while (SystemClock.elapsedRealtime()<end);
         throw new AssertionError("Owner consent control not shown");
     }
-    private static void click(Instrumentation test, String tag) {
+    static void awaitDecision(Instrumentation test) {
+        await(test, n -> tag(n, "nearby_sender_allow") || "Confirm".contentEquals(n.getText() == null ? "" : n.getText()));
+    }
+    static void click(Instrumentation test, String tag) {
         String label = tag.endsWith("_deny") ? "Cancel" : "Confirm";
         AccessibilityNodeInfo node = await(test, n -> tag(n, tag) || label.contentEquals(n.getText() == null ? "" : n.getText()));
         for (int level=0; level<8 && node != null; level++, node=node.getParent())

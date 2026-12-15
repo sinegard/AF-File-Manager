@@ -11,8 +11,11 @@ data class NearbyPairing(
     val code: String,
     val receiverName: String = "AF File Manager",
 ) {
+    internal val endpoint: String get() = "https://$host:$port"
+    override fun toString() = "NearbyPairing(redacted)"
+
     fun encoded(): String = buildString {
-        append(SCHEME).append("://receive?")
+        append(SCHEME).append("://receive-tls?")
         append("host=").append(encode(host))
         append("&port=").append(port)
         append("&code=").append(encode(code))
@@ -21,7 +24,8 @@ data class NearbyPairing(
 
     companion object {
         const val SCHEME = "af-file-manager"
-        const val MAX_PAYLOAD_LENGTH = 1_024
+        // URL-encoded 128-character secret + pin + two 64-character Unicode names.
+        const val MAX_PAYLOAD_LENGTH = 2_560
         const val MAX_NAME_LENGTH = 64
 
         fun create(host: String, port: Int, code: String, receiverName: String = "AF File Manager"): NearbyPairing =
@@ -31,7 +35,7 @@ data class NearbyPairing(
             val normalized = payload.trim()
             require(normalized.length in 1..MAX_PAYLOAD_LENGTH) { "Netinkamas susiejimo kodas" }
             val uri = URI(normalized)
-            require(uri.scheme == SCHEME && uri.host == "receive" && uri.fragment == null && uri.userInfo == null) {
+            require(uri.scheme == SCHEME && uri.host == "receive-tls" && uri.fragment == null && uri.userInfo == null) {
                 "Tai nėra AF File Manager susiejimo kodas"
             }
             val query = parseQuery(uri.rawQuery.orEmpty())
@@ -46,7 +50,7 @@ data class NearbyPairing(
         private fun NearbyPairing.validated(): NearbyPairing {
             require(isPrivateIpv4(host)) { "Gavimo adresas turi būti privatus IPv4 adresas" }
             require(port in LanTransferOptions.MIN_CUSTOM_PORT..LanTransferOptions.MAX_PORT) { "Netinkamas gavimo prievadas" }
-            require(code.length in LanTransferOptions.MIN_PASSWORD_LENGTH..LanTransferOptions.MAX_PASSWORD_LENGTH) {
+            require(NearbyTls.hasPin(code)) {
                 "Netinkamas vienkartinis kodas"
             }
             require(code.none(Char::isISOControl)) { "Netinkamas vienkartinis kodas" }

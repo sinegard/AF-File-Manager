@@ -1,5 +1,6 @@
 package com.affilemanager.app.sync
 
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.Data
@@ -130,7 +131,7 @@ class SyncScheduleRepository(private val context: Context) {
                     .put("lastStatus", schedule.lastStatus ?: ""),
             )
         }
-        check(preferences.edit().putString(KEY_SCHEDULES, array.toString()).commit()) { "Tvarkaraščių įrašyti nepavyko" }
+        check(preferences.commitChanges { putString(KEY_SCHEDULES, array.toString()) }) { "Tvarkaraščių įrašyti nepavyko" }
     }
 
     private fun validate(schedule: SyncSchedule) {

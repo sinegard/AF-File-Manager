@@ -86,13 +86,17 @@ class UiTranslationAssetsTest {
         AppLanguageManager.SUPPORTED_LANGUAGE_TAGS
             .filterNot { it == AppLanguageManager.ENGLISH || it == AppLanguageManager.LITHUANIAN }
             .forEach { language ->
-                val qualifier = if (language == "tl") "b+fil" else language
+                val qualifier = when (language) {
+                    "tl" -> "b+fil"
+                    "id" -> "in"
+                    "he" -> "iw"
+                    else -> language
+                }
                 val strings = File(root, "app/src/main/res/values-$qualifier/strings.xml")
                 assertTrue("Missing Android strings for $language", strings.isFile)
+                assertTrue("Use the ellipsis character in $language", "..." !in strings.readText())
                 assertEquals("Android string keys for $language", defaultKeys, stringResourceKeys(strings))
-                if (language == "tl") {
-                    assertEquals(strings.readText(), File(root, "app/src/main/res/values-tl/strings.xml").readText())
-                }
+                assertEquals(language, AppLanguageManager.normalizeLanguageTag(AppLanguageManager.platformLanguageTag(language)))
             }
     }
 

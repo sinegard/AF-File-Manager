@@ -15,6 +15,7 @@ import com.affilemanager.app.data.TrashRetentionScheduler
 import com.affilemanager.app.data.UiPreferenceRepository
 import com.affilemanager.app.data.WorkspaceSessionRepository
 import com.affilemanager.app.cleanup.DeviceCleanupRepository
+import com.affilemanager.app.cleanup.PrivateOperationCopies
 import com.affilemanager.app.cleanup.PrivilegedAppProcessRepository
 import com.affilemanager.app.data.FileTagRepository
 import com.affilemanager.app.data.FileCategoryRepository
@@ -80,6 +81,11 @@ class AFFileManagerApplication : Application() {
         }
         FileVisualLoader.startMaintenance(this, graph.applicationScope)
         graph.applicationScope.launch {
+            runCatching { graph.operationCopies.sweepStages() }
+                .onSuccess { if (it.deferred || it.errors != 0) android.util.Log.w("AFScratch", "AF_SCRATCH_STAGE_CLEANUP_INCOMPLETE") }
+                .onFailure { android.util.Log.w("AFScratch", "AF_SCRATCH_STAGE_CLEANUP_FAILED") }
+        }
+        graph.applicationScope.launch {
             runCatching { com.affilemanager.app.media.editing.MediaExportStorage.cleanAbandoned(this@AFFileManagerApplication) }
                 .onFailure { android.util.Log.w("AFMediaEdit", "AF_MEDIA_PRIVATE_CLEANUP_FAILED", it) }
         }
@@ -95,6 +101,7 @@ class AFFileManagerApplication : Application() {
 
 class AppGraph(application: Application) {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val operationCopies by lazy { PrivateOperationCopies.forApp(application) }
     val terminalSessions = TerminalSessionStore(application, applicationScope)
     val advancedAccess = AdvancedAccessManager(application)
     val privilegedFiles = PrivilegedFileRepository(application, advancedAccess)

@@ -11,7 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.InstallMobile
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,7 +54,7 @@ internal fun ApkInstallConfirmationDialog(
     }
     AfModalDialog(
         title = if (installedApp) "Informacija" else "Patvirtinti programos diegimą",
-        icon = if (installedApp) Icons.Rounded.OpenInNew else Icons.Rounded.InstallMobile,
+        icon = if (installedApp) Icons.AutoMirrored.Rounded.OpenInNew else Icons.Rounded.InstallMobile,
         onDismissRequest = onDismiss, modifier = Modifier.testTag(if (installedApp) "installed_app_information" else "apk_install_confirmation"),
         expandedContent = false,
         actions = {

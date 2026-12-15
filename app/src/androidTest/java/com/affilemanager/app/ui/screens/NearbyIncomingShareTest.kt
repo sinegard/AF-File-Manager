@@ -1,15 +1,17 @@
 package com.affilemanager.app.ui.screens
 
+import com.affilemanager.app.transfer.startApprovedFixture
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.content.FileProvider
@@ -29,7 +31,7 @@ class NearbyIncomingShareTest {
 
     @Test fun startingTransferHandsThePrivateCopyToTheServiceBeforeClosingTheDialog() {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
-        val source = File(app.cacheDir, "forward-${System.nanoTime()}.txt").apply { writeText("forwarded from another app") }
+        val source = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "forward-${System.nanoTime()}.txt").apply { writeText("forwarded from another app") }
         val destination = File(app.cacheDir, "receive-${System.nanoTime()}").apply { mkdir() }
         val stageRoot = File(app.cacheDir, "nearby-send-staging")
         val before = stageRoot.listFiles().orEmpty().map(File::getName).toSet()
@@ -40,16 +42,16 @@ class NearbyIncomingShareTest {
         val visible = mutableStateOf(true)
         val store = ViewModelStore()
         try {
-            com.affilemanager.app.transfer.LanHttpServer(destination, address, requestedCode = "12345678").use { server ->
-                val session = server.start()
+            com.affilemanager.app.transfer.LanHttpServer(destination, address, requireSenderApproval = true, requestedCode = "12345678").use { server ->
+                val session = server.startApprovedFixture()
                 val vm = MainViewModel(app).also { store.put("test", it) }
                 compose.setContent { MaterialTheme {
                     if (visible.value) NearbySendDialog(vm, request.value, { request.value = null }, { visible.value = false })
                 } }
                 compose.waitUntil(10_000) { compose.onAllNodesWithText("Ready to send: 1").fetchSemanticsNodes().isNotEmpty() }
                 val pairing = com.affilemanager.app.transfer.NearbyPairing.create(session.address, session.port, session.code)
-                compose.onNode(hasSetTextAction()).performTextInput(pairing.encoded())
-                compose.onNodeWithText("Start transfer").performClick()
+                compose.onNodeWithTag("nearby_pairing_input").performTextInput(pairing.encoded())
+                compose.onNodeWithTag("nearby_start_transfer").performScrollTo().performClick()
                 compose.waitUntil(20_000) {
                     com.affilemanager.app.transfer.NearbyTransferController.state.value.status in setOf(
                         com.affilemanager.app.transfer.NearbyTransferStatus.COMPLETED,
@@ -92,7 +94,7 @@ class NearbyIncomingShareTest {
 
     @Test fun consumingIncomingRequestDoesNotCancelPreparationAndCloseCleansPrivateCopy() {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
-        val source = File(app.cacheDir, "incoming-${System.nanoTime()}.txt").apply { writeText("shared fixture") }
+        val source = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "incoming-${System.nanoTime()}.txt").apply { writeText("shared fixture") }
         val stageRoot = File(app.cacheDir, "nearby-send-staging")
         val before = stageRoot.listFiles().orEmpty().map(File::getName).toSet()
         val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", source)

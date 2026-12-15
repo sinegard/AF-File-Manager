@@ -1,5 +1,7 @@
 package com.affilemanager.app.ui.preview
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.core.graphics.createBitmap
 import com.affilemanager.app.ui.components.BrowserAction
 import com.affilemanager.app.ui.components.BrowserActionIconButton
 import com.affilemanager.app.ui.components.BrowserActionMenuItem
@@ -83,7 +85,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Folder
@@ -99,7 +101,7 @@ import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SaveAs
@@ -2283,7 +2285,7 @@ internal fun PlaybackControls(
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.VolumeUp, contentDescription = uiText("Garsumas"))
+            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = uiText("Garsumas"))
             Slider(
                 value = volume,
                 onValueChange = onVolumeChanged,
@@ -2741,7 +2743,7 @@ private fun ArchivePreview(
                 }
                 if (mutable && onMoveEntries != null) {
                     BrowserActionIconButton(BrowserAction.MOVE, onClick = { moveRequested = selectedPaths }) {
-                        Icon(Icons.Rounded.DriveFileMove, contentDescription = uiText("Perkelti iš archyvo"))
+                        Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = uiText("Perkelti iš archyvo"))
                     }
                 }
                 if (mutable && selectedPaths.size == 1 && onRenameEntry != null) {
@@ -3257,7 +3259,7 @@ private fun ArchiveExtractionDialog(
     var directories by remember(archiveName) { mutableStateOf<List<FileEntry>>(emptyList()) }
     var loading by remember(archiveName) { mutableStateOf(true) }
     var error by remember(archiveName) { mutableStateOf<String?>(null) }
-    var refreshToken by remember(archiveName) { mutableStateOf(0) }
+    var refreshToken by remember(archiveName) { mutableIntStateOf(0) }
     var password by remember(archiveName) { mutableStateOf("") }
     val currentPath = navigation.currentPath
     val outputName = ArchiveMutationRules.extractionBaseName(archiveName, "Extracted")
@@ -3417,7 +3419,7 @@ private fun ArchiveEntryActionMenu(
         onMove?.let { move ->
             BrowserActionMenuItem(BrowserAction.MOVE,
                 text = { LText("Perkelti iš archyvo") },
-                leadingIcon = { Icon(Icons.Rounded.DriveFileMove, contentDescription = null) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null) },
                 onClick = { run(move) },
             )
         }
@@ -3627,7 +3629,7 @@ internal fun renderPdfPage(
                     viewportWidthPx = viewportWidthPx,
                     zoom = zoom,
                 )
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(android.graphics.Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 return bitmap

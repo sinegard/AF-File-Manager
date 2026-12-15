@@ -2,6 +2,10 @@
 
 package com.affilemanager.app.media.editing
 
+import com.affilemanager.app.core.StorageSpace
+
+import com.affilemanager.app.cleanup.operationCopies
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaCodecList
@@ -111,22 +115,21 @@ class MediaExportEngine(private val context: Context) {
         var succeeded = false
         try {
             val exported = withTimeout(30 * 60_000L) {
-                val root = withContext(Dispatchers.IO) {
+                val resultFile = withContext(Dispatchers.IO) {
                     MediaExportStorage.cleanOnce(context)
                     File(context.cacheDir, "media-exports").apply {
                         require(isDirectory || mkdirs())
-                        require(usableSpace >= EditLimits.MAX_FILE_BYTES + EditLimits.MIN_FREE_BYTES) { "Nepakanka laisvos vietos" }
-                        require((list()?.size ?: 0) < 32) { "Laikinų failų riba pasiekta" }
+                        require(!java.nio.file.Files.isSymbolicLink(toPath()))
+                        require(StorageSpace.fits(StorageSpace.available(this), EditLimits.MAX_FILE_BYTES, EditLimits.MIN_FREE_BYTES)) { "Nepakanka laisvos vietos" }
+                        java.nio.file.Files.newDirectoryStream(toPath()).use { require(it.asSequence().take(32).count() < 32) { "Laikinų failų riba pasiekta" } }
                     }
+                    context.operationCopies.createMediaExport(options.format).also { output = it }
                 }
-                val resultFile = withContext(Dispatchers.IO) { File.createTempFile("af-export-", ".${options.format.extension}", root) }
-                output = resultFile
                 val jobContext = currentCoroutineContext()
                 val before = withContext(Dispatchers.IO) { sha(source) { jobContext.ensureActive() } }
                 val useNative = options.format != MediaExportFormat.GIF && withContext(Dispatchers.IO) { NativeMediaExport.needed(source,options) }
                 if(useNative) {
-                    val work=withContext(Dispatchers.IO){MediaWorkspace.create(context)}
-                    workspace=work
+                    val work=withContext(Dispatchers.IO){MediaWorkspace.create(context).also { workspace = it }}
                     withContext(Dispatchers.IO) { NativeMediaExport.export(context,source,uri,info,options,resultFile,cover,work,::transform,onProgress) }
                 } else if (options.format == MediaExportFormat.GIF) withContext(Dispatchers.IO) {
                     gif(uri, info, options, resultFile) { progress -> withContext(Dispatchers.Main.immediate) { onProgress(progress) } }

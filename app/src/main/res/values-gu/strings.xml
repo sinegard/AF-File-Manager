@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">ભાષા</string>
-    <string name="language_description">એપ્લિકેશન ઇન્ટરફેસ ભાષા. વિન્ડો ફેરફાર પછી તાજું થાય છે.</string>
-    <string name="language_english">અંગ્રેજી</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">“%1$s” સાથે ખોલો</string>
     <string name="edit_with_chooser_title">“%1$s” સાથે સંપાદિત કરો</string>
     <string name="share_file_chooser_title">ફાઈલ શેર કરો</string>
@@ -12,7 +8,7 @@
     <string name="lan_transfer_channel_name">સ્થાનિક નેટવર્ક ફાઇલ ટ્રાન્સફર</string>
     <string name="lan_transfer_channel_description">ફક્ત જ્યારે તમે LAN ફાઇલ ટ્રાન્સફર ચલાવો છો ત્યારે બતાવવામાં આવે છે</string>
     <string name="lan_transfer_starting_title">AF File Manager LAN ટ્રાન્સફર</string>
-    <string name="lan_transfer_starting_text">સ્ટાર્ટિંગ સર્વર...</string>
+    <string name="lan_transfer_starting_text">સ્ટાર્ટિંગ સર્વર…</string>
     <string name="lan_transfer_running_title">AF File Manager LAN ટ્રાન્સફર ચાલી રહ્યું છે</string>
     <string name="nearby_transfer_channel_name">નજીકમાં ફોન ટ્રાન્સફર</string>
     <string name="nearby_transfer_notification_title">AF File Manager ફોન ટ્રાન્સફર</string>

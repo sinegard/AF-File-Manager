@@ -1,5 +1,6 @@
 package com.affilemanager.app.transfer
 
+import androidx.core.net.toUri
 import android.app.Application
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -125,7 +126,7 @@ internal class NearbyReceiveStorage(
     }
 
     private fun document(root: Root.Document, relative: String, create: Boolean, storage: AfDocumentStorage): AfLocationRef = runBlocking {
-        requireDocumentAccess(Uri.parse(root.path), write = create)
+        requireDocumentAccess(root.path.toUri(), write = create)
         var location = AfLocationRef.document(root.path)
         for (name in parts(relative)) {
             location = AfWorkflowPaths.child(location, name)
@@ -269,7 +270,7 @@ internal class NearbyReceiveStorage(
         override fun sync() { output.flush(); if (OsConstants.S_ISREG(Os.fstat(descriptor.fileDescriptor).st_mode)) descriptor.fileDescriptor.sync() }
         override fun commit(expectedSize: Long, checkpoint: () -> Unit): LanPublishedDocument = runBlocking {
             checkpoint()
-            requireDocumentAccess(Uri.parse(folder.path), write = true)
+            requireDocumentAccess(folder.path.toUri(), write = true)
             val hash = requireNotNull(payloadHash)
             require(storage.stat(stageLocation)?.sizeBytes == expectedSize && storage.hash(stageLocation, null, checkpoint) == hash) { "Document copy verification failed" }
             storage.installStream(expectedSize, hash, {

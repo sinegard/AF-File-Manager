@@ -109,8 +109,8 @@ class NearbyReceiveStorageAndroidTest {
                 }
                 withTimeout(10_000) { while (vm.preview.value == null) delay(25) }
                 val preview = vm.preview.value as com.affilemanager.app.ui.PreviewTarget.ContentFile
-                assertEquals(row.localPath, preview.entry.uri.toString())
-                assertEquals(source.readText(), read(preview.entry.uri.toString()))
+                assertEquals(row.localPath, preview.entry.uri)
+                assertEquals(source.readText(), read(preview.entry.uri))
             } finally { viewModels.clear() }
         } finally {
             NearbyTransferController.connection.clear(); NearbyTransferController.clearFinished()
@@ -133,9 +133,9 @@ class NearbyReceiveStorageAndroidTest {
                 delay(200)
                 assertEquals(LanTransferStatus.RUNNING, LanTransferController.state.value.status)
                 assertEquals(local.path, LanTransferController.state.value.rootPath)
-                client.newCall(Request.Builder().url(running.url + "upload?name=cycle-$index.txt")
+                NearbyTls.client(client, running.code!!).newCall(Request.Builder().url(running.url + "upload?name=cycle-$index.txt")
                     .header("Cookie", login(running)).post("cycle $index".toRequestBody()).build()).execute().use {
-                    assertEquals(it.body?.string(), 201, it.code)
+                    assertEquals(it.body.string(), 201, it.code)
                 }
                 assertEquals("cycle $index", File(local, "cycle-$index.txt").readText())
             }
@@ -160,7 +160,7 @@ class NearbyReceiveStorageAndroidTest {
                         sink.writeUtf8("and part two")
                     }
                 }
-                client.newCall(Request.Builder().url(receiver.url + "upload?name=flight.txt").header("Cookie", cookie).post(body).build()).execute().use { it.code }
+                NearbyTls.client(client, receiver.code!!).newCall(Request.Builder().url(receiver.url + "upload?name=flight.txt").header("Cookie", cookie).post(body).build()).execute().use { it.code }
             }
             assertTrue(sent.await(10, TimeUnit.SECONDS))
             withTimeout(15_000) { while (LanTransferController.state.value.incomingUpload?.currentFileBytes?.let { it > 0 } != true) delay(25) }
@@ -173,10 +173,10 @@ class NearbyReceiveStorageAndroidTest {
             assertEquals(second, LanTransferController.state.value.rootPath)
             continueBody.countDown()
             assertEquals(201, sending.get(20, TimeUnit.SECONDS))
-            client.newCall(Request.Builder().url(receiver.url + "upload?name=next.txt").header("Cookie", cookie)
-                .post("next payload".toRequestBody()).build()).execute().use { assertEquals(it.body?.string(), 201, it.code) }
-            client.newCall(Request.Builder().url(receiver.url + "list").header("Cookie", cookie).get().build()).execute().use {
-                assertEquals(200, it.code); assertTrue(it.body!!.string().contains("next"))
+            NearbyTls.client(client, receiver.code!!).newCall(Request.Builder().url(receiver.url + "upload?name=next.txt").header("Cookie", cookie)
+                .post("next payload".toRequestBody()).build()).execute().use { assertEquals(it.body.string(), 201, it.code) }
+            NearbyTls.client(client, receiver.code).newCall(Request.Builder().url(receiver.url + "list").header("Cookie", cookie).get().build()).execute().use {
+                assertEquals(403, it.code); assertFalse(it.body.string().contains("next.txt"))
             }
             assertEquals(receiver.url, LanTransferController.state.value.url)
         } finally { continueBody.countDown(); executor.shutdownNow() }

@@ -1,6 +1,5 @@
 package com.affilemanager.app.ui
 
-import com.affilemanager.app.core.FileSystemRules
 import java.io.File
 
 /**
@@ -11,13 +10,12 @@ internal object AnalysisResultPruner {
     fun prune(state: AnalysisUiState, removedPaths: Collection<String>): AnalysisUiState {
         val removedRoots = removedPaths.asSequence()
             .mapNotNull { path -> runCatching { File(path).canonicalFile }.getOrNull() }
-            .distinctBy(File::getAbsolutePath)
-            .toList()
+            .toHashSet()
         if (removedRoots.isEmpty()) return state
 
         fun removed(path: String): Boolean = runCatching {
             val candidate = File(path).canonicalFile
-            removedRoots.any { root -> FileSystemRules.isContained(root, candidate) }
+            generateSequence(candidate) { it.parentFile }.any(removedRoots::contains)
         }.getOrDefault(false)
 
         val analysis = state.analysis?.let { current ->
@@ -29,6 +27,7 @@ internal object AnalysisResultPruner {
                 installerAndArchiveFiles = current.installerAndArchiveFiles.filterNot { removed(it.absolutePath) },
                 similarImageCandidates = current.similarImageCandidates.filterNot { removed(it.absolutePath) },
                 oldMediaFiles = current.oldMediaFiles.filterNot { removed(it.absolutePath) },
+                temporaryFiles = current.temporaryFiles.filterNot { removed(it.entry.absolutePath) },
             )
         }
         val duplicates = state.duplicates.mapNotNull { group ->

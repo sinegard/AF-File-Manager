@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.ViewModelStore
+import org.junit.Assert.assertTrue
 import androidx.test.core.app.ApplicationProvider
 import com.affilemanager.app.AFFileManagerApplication
 import com.affilemanager.app.ui.MainViewModel
@@ -95,6 +96,10 @@ class NearbyPickerPagingUiTest {
             compose.onNodeWithTag("nearby_select_all").performClick()
             waitForNext(3)
             compose.onNodeWithText("Next (3)").assertIsEnabled()
+            val selected = compose.onAllNodes(isSelected() and hasAnyAncestor(hasTestTag("nearby_page_entries")))
+                .fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.height > 0 }.sortedBy { it.top }
+            assertTrue("Expected at least two selected files", selected.size >= 2)
+            assertTrue("Adjacent file selections must not touch", selected.zipWithNext().all { (a, b) -> a.bottom < b.top })
             compose.onNodeWithTag("nearby_select_all").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithTag("nearby_continue").fetchSemanticsNodes()

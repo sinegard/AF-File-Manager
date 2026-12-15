@@ -1,5 +1,7 @@
 package com.affilemanager.app.data
 
+import androidx.core.net.toUri
+import com.affilemanager.app.core.commitChanges
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -113,7 +115,7 @@ class SafFileRepository(
         runCatching {
             val updated = locations().filterNot { it.uri == uri }
             writeLocations(updated)
-            releasePersistedPermission(Uri.parse(uri))
+            releasePersistedPermission(uri.toUri())
             Unit
         }
     }
@@ -137,7 +139,7 @@ class SafFileRepository(
 
     suspend fun list(treeOrDirectoryUri: String): Result<List<SafEntry>> = withContext(Dispatchers.IO) {
         runCatching {
-            val uri = Uri.parse(treeOrDirectoryUri)
+            val uri = treeOrDirectoryUri.toUri()
             val documentId = if (isTreeRootUri(uri)) DocumentsContract.getTreeDocumentId(uri) else DocumentsContract.getDocumentId(uri)
             val parent = DocumentsContract.buildDocumentUriUsingTree(uri, documentId)
             resolver.query(parent, arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
@@ -176,7 +178,7 @@ class SafFileRepository(
     suspend fun resolveAddress(address: String): Result<SafEntry> = withContext(Dispatchers.IO) {
         runCatching {
             require(address.length <= 4096 && address.none(Char::isISOControl)) { "Netinkamas kelias" }
-            val uri = Uri.parse(address)
+            val uri = address.toUri()
             require(uri.scheme == "content" && DocumentsContract.isTreeUri(uri)) { "Pasirinkti aplanką" }
             val treeId = DocumentsContract.getTreeDocumentId(uri)
             require(resolver.persistedUriPermissions.any { permission ->
@@ -283,7 +285,7 @@ class SafFileRepository(
             }
         }
 
-    private fun document(uri: String): DocumentFile = document(Uri.parse(uri))
+    private fun document(uri: String): DocumentFile = document(uri.toUri())
 
     private fun document(uri: Uri): DocumentFile = if (usesPersistedTreeAccess(uri)) {
         DocumentFile.fromTreeUri(context, uri)
@@ -531,7 +533,7 @@ class SafFileRepository(
                     .put("folderName", location.folderName ?: JSONObject.NULL),
             )
         }
-        check(preferences.edit().putString(KEY_LOCATIONS, array.toString()).commit()) { "Vietos įrašyti nepavyko" }
+        check(preferences.commitChanges { putString(KEY_LOCATIONS, array.toString()) }) { "Vietos įrašyti nepavyko" }
     }
 
     private class CopyCounter(var entries: Int = 0)

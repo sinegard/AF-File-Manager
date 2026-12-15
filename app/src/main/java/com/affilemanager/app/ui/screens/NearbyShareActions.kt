@@ -43,11 +43,11 @@ internal data class NearbyShareAction(
 @Composable
 internal fun NearbyShareActionButton(
     action: NearbyShareAction,
-    modifier: Modifier = Modifier.fillMaxWidth(),
+    modifier: Modifier = Modifier,
     iconAboveLabel: Boolean = false,
     supportingLabel: String? = null,
 ) {
-    val button = modifier.heightIn(min = 48.dp).testTag(action.tag)
+    val button = modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(action.tag)
     val padding = PaddingValues(horizontal = if (iconAboveLabel) 12.dp else 16.dp, vertical = 10.dp)
     val labels: @Composable (Modifier) -> Unit = { labelModifier ->
         if (supportingLabel == null) {

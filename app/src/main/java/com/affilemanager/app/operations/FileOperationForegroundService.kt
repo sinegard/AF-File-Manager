@@ -73,6 +73,14 @@ class FileOperationForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        observation?.cancel()
+        observation = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        manager.cancelPendingOperations()
+    }
+
     override fun onDestroy() {
         observation = null
         serviceScope.cancel()

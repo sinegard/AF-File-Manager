@@ -4,6 +4,13 @@
     <root-path name="mounted_removable_storage" path="mnt/media_rw/" />
     <external-path name="shared" path="." />
     <external-files-path name="app_external" path="." />
-    <files-path name="app_internal" path="." />
-    <cache-path name="app_cache" path="." />
+    <files-path name="updates" path="updates/" />
+    <files-path name="visual_crops" path="visual-crops/" />
+    <cache-path name="app_cache_shares" path="shares/" />
+    <cache-path name="app_cache_edits" path="edit-sessions/" />
+    <cache-path name="app_cache_archive_preview" path="archive-previews/" />
+    <cache-path name="app_cache_remote_preview" path="remote-previews/" />
+    <cache-path name="app_cache_privileged_preview" path="privileged-previews/" />
+    <cache-path name="app_cache_qr" path="qr-scans/" />
+    <cache-path name="app_cache_diagnostics" path="transfer-diagnostics/" />
 </paths>

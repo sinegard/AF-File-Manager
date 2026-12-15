@@ -1,5 +1,6 @@
 package com.affilemanager.app.advanced
 
+import androidx.core.content.edit
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -256,7 +257,7 @@ class AdvancedAccessManager(context: Context) {
             connectAlreadyGrantedBackend()
             return
         }
-        preferences.edit().putString(MODE_KEY, mode.name).apply()
+        preferences.edit { putString(MODE_KEY, mode.name) }
         disconnectActiveBackend()
         _state.update {
             it.copy(

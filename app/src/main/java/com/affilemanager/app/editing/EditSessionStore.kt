@@ -1,5 +1,7 @@
 package com.affilemanager.app.editing
 
+import com.affilemanager.app.core.StorageSpace
+
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -279,11 +281,129 @@ class EditSessionStore internal constructor(
     }
 
     fun writeWorkingCopy(session: EditSession, openDestination: () -> OutputStream): FileRevision {
-        openDestination().buffered().use { output ->
-            session.workingFile.inputStream().buffered().use { input -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
-            output.flush()
+        val source = session.workingFile
+        require(revisionOf(source).hasSameContent(session.workingRevision)) { "Redaguojama kopija pasikeitė" }
+        source.inputStream().buffered().use { input ->
+            openDestination().buffered().use { output ->
+                copyBounded(input, output, session.workingRevision.sizeBytes, null)
+            }
         }
         return session.workingRevision
+    }
+
+    internal data class RecoveryCopy(val name: String, val size: Long, val modified: Long) {
+        val suggestion: String get() = "AF-" + name.substringAfter(".original-", "original.bin")
+    }
+
+    @Synchronized
+    internal fun recoveryCopies(directory: File): List<RecoveryCopy> {
+        if (!directory.isDirectory) return emptyList()
+        return directory.listFiles().orEmpty().filter {
+            RECOVERY_NAME.matches(it.name) && !Files.isSymbolicLink(it.toPath()) && it.isFile
+        }.map { RecoveryCopy(it.name, it.length(), it.lastModified()) }.sortedBy { it.modified }
+    }
+
+    /** A failed provider rollback may leave the only original in noBackupFilesDir.
+     * Export only at the user's request to a newly created, empty document. */
+    @Synchronized
+    internal fun exportRecovery(
+        directory: File, copy: RecoveryCopy, read: () -> InputStream, write: () -> OutputStream,
+    ) {
+        require(copy in recoveryCopies(directory)) { "Originalus failas pasikeitė" }
+        val file = File(directory, copy.name)
+        val expected = revisionOf(file)
+        require(expected.sizeBytes == copy.size && expected.sizeBytes > 0) { "Originalus failas pasikeitė" }
+        file.inputStream().use { input ->
+            require(read().use { it.read() == -1 }) { "Originalus failas pasikeitė" }
+            write().use { copyBounded(input, it, expected.sizeBytes, null) }
+        }
+        check(expected.hasSameContent(revisionFromStream(null, read)) && expected.hasSameContent(revisionOf(file))) {
+            "Išsaugoto failo patikra nepavyko"
+        }
+        Files.delete(file.toPath())
+    }
+
+    /** A provider may truncate immediately on open. Do not rely on close() for rollback. */
+    @Synchronized
+    internal fun saveDocument(
+        session: EditSession,
+        recoveryDirectory: File,
+        documentId: String,
+        expected: FileRevision,
+        read: () -> InputStream,
+        write: () -> OutputStream,
+    ): FileRevision {
+        require(revisionOf(session.workingFile).hasSameContent(session.workingRevision)) { "Redaguojama kopija pasikeitė" }
+        val directory = recoveryDirectory.apply { require(isDirectory || mkdirs()) }
+        val id = MessageDigest.getInstance("SHA-256").apply { update(documentId.toByteArray()) }.hex()
+        val pending = recoveryCopies(directory).firstOrNull { it.name.startsWith("$id.original") }
+        val label = sanitizeName(session.displayName).takeLast(48).replace(Regex("[\\p{Zl}\\p{Zp}]"), "_")
+        val backup = File(directory, pending?.name ?: "$id.original-$label")
+        val prior = if (backup.exists()) revisionOf(backup) else null
+        if (prior != null) {
+            // After a process interruption, never silently replace the last recovery copy.
+            check(prior.hasSameContent(expected)) { "Originalas skirtas tik skaityti; naudokite „Išsaugoti kaip“" }
+        } else if (expected.sizeBytes > 0) {
+            require(directory.list()?.size?.let { it < 8 } == true &&
+                StorageSpace.fits(StorageSpace.available(directory), expected.sizeBytes, EditLimits.MIN_FREE_BYTES)) { "Nepakanka laisvos vietos" }
+            val stage = File.createTempFile("document-", ".pending", directory)
+            try {
+                read().use { input ->
+                    stage.outputStream().use { out ->
+                        copyBounded(input, out, expected.sizeBytes, null)
+                        out.fd.sync()
+                    }
+                }
+                check(expected.hasSameContent(revisionOf(stage))) { "Originalus failas pasikeitė" }
+                Files.move(stage.toPath(), backup.toPath())
+            } finally { stage.delete() }
+        }
+        fun current() = revisionFromStream(null, read)
+        var touched = false
+        try {
+            check(expected.hasSameContent(current())) { "Originalus failas pasikeitė" }
+            writeWorkingCopy(session) { touched = true; write() }
+            val verified = current()
+            check(session.workingRevision.hasSameContent(verified)) { "Išsaugoto failo patikra nepavyko" }
+            backup.delete()
+            return verified
+        } catch (failure: Throwable) {
+            if (!touched) {
+                if (prior == null) backup.delete()
+                throw failure
+            }
+            if (backup.isFile) {
+                try {
+                    val now = current()
+                    if (!now.hasSameContent(expected)) {
+                        // Only roll back our own incomplete prefix, never someone else's revision.
+                        check(now.sizeBytes < session.workingRevision.sizeBytes &&
+                            prefixMatches(session.workingFile, now)) { "Originalus failas pasikeitė" }
+                        check(expected.hasSameContent(revisionOf(backup)) && now.hasSameContent(current()))
+                        backup.inputStream().use { input -> write().use { copyBounded(input, it, expected.sizeBytes, null) } }
+                        check(expected.hasSameContent(current()))
+                    }
+                    backup.delete()
+                } catch (recovery: Throwable) {
+                    failure.addSuppressed(recovery)
+                    throw java.io.IOException("Atkurti nepavyko", failure)
+                }
+            }
+            throw failure
+        }
+    }
+
+    private fun prefixMatches(source: File, current: FileRevision): Boolean = source.inputStream().use { input ->
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        var remaining = current.sizeBytes
+        while (remaining > 0) {
+            val n = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+            if (n <= 0) return@use false
+            digest.update(buffer, 0, n)
+            remaining -= n
+        }
+        digest.hex() == current.sha256
     }
 
     fun markOriginSaved(session: EditSession, originRevision: FileRevision): EditSession {
@@ -383,7 +503,7 @@ class EditSessionStore internal constructor(
         val estimated = expectedSizeBytes ?: EditLimits.MIN_FREE_BYTES
         val editableCopies = if (internalTextEditor) Math.multiplyExact(estimated, 2) else estimated
         val requiredSpace = Math.addExact(editableCopies, EditLimits.MIN_FREE_BYTES)
-        require(root.usableSpace >= requiredSpace) { "Not enough free space for a safe editable copy" }
+        require(StorageSpace.fits(StorageSpace.available(root), requiredSpace)) { "Not enough free space for a safe editable copy" }
 
         val id = UUID.randomUUID().toString()
         val directory = File(root, id)
@@ -616,6 +736,7 @@ class EditSessionStore internal constructor(
     private fun MessageDigest.hex(): String = digest().joinToString("") { "%02x".format(it) }
 
     private companion object {
+        val RECOVERY_NAME = Regex("[0-9a-f]{64}[.]original(?:-.+)?")
         const val BASE_FILE_NAME = ".original-base"
         const val MAX_DESTINATION_ENTRIES = 100_000
         const val MAX_NAME_ATTEMPTS = 10_000

@@ -16,6 +16,7 @@ import java.net.Socket
 import java.nio.charset.StandardCharsets
 
 class LanHttpServerTest {
+    private var link: ApprovedTestLink? = null
     @get:Rule
     val temporary = TemporaryFolder()
 
@@ -64,12 +65,12 @@ class LanHttpServerTest {
         val snapshots = java.util.concurrent.CopyOnWriteArrayList<List<NearbyGroupMember>>()
         var stopped = false
         val address = privateAddress()
-        LanHttpServer(root, address, requestedCode = "12345678", groupMode = true,
+        LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678", groupMode = true,
             onStopped = { stopped = true }, onGroupMembers = { _, members -> snapshots += members }).use { server ->
-            val port = server.start().port
+            val port = ApprovedTestLink(server).also { link = it }.port
             val firstCookie = login(port, address)
             val secondCookie = login(port, address)
-            fun member(index: Int) = NearbyPairing.create(address.hostAddress, 25_000 + index, "8765432$index", "Phone $index")
+            fun member(index: Int) = NearbyPairing.create(requireNotNull(address.hostAddress), 25_000 + index, "8765432$index." + "A".repeat(43), "Phone $index")
             fun post(cookie: String, path: String, body: String = ""): String = request(port,
                 "POST $path HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\nContent-Length: ${body.toByteArray().size}\r\n\r\n$body", address)
             assertStatus(200, post(firstCookie, "/nearby/group/join", member(1).encoded()))
@@ -89,10 +90,10 @@ class LanHttpServerTest {
     @Test fun organizerRemovalHasAnExplicitReasonAndCannotRemoveAnotherIdentity() {
         val root = temporary.newFolder("group-removal")
         val address = privateAddress()
-        LanHttpServer(root, address, requestedCode = "12345678", groupMode = true).use { server ->
-            val port = server.start().port
+        LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678", groupMode = true).use { server ->
+            val port = ApprovedTestLink(server).also { link = it }.port
             val cookie = login(port, address)
-            val member = NearbyPairing.create(address.hostAddress, 25_001, "87654321", "Member")
+            val member = NearbyPairing.create(requireNotNull(address.hostAddress), 25_001, "87654321." + "A".repeat(43), "Member")
             fun post(path: String) = request(port,
                 "POST $path HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\nContent-Length: ${member.encoded().toByteArray().size}\r\n\r\n${member.encoded()}", address)
             assertStatus(200, post("/nearby/group/join"))
@@ -102,18 +103,18 @@ class LanHttpServerTest {
             assertTrue(rejected.contains("X-AF-Group-State: removed"))
             assertTrue(post("/nearby/group/join").startsWith("HTTP/1.1 403"))
             assertTrue(request(port, "POST /upload?name=blocked.txt HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\nContent-Length: 3\r\n\r\nbad", address)
-                .startsWith("HTTP/1.1 403"))
+                .startsWith("HTTP/1.1 401"))
             assertFalse(root.resolve("blocked.txt").exists())
-            assertTrue(request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nCookie: ${login(port, address)}\r\n\r\n", address).startsWith("HTTP/1.1 200"))
+            assertTrue(request(port, "GET /nearby/group/members HTTP/1.1\r\nHost: localhost\r\nCookie: ${login(port, address)}\r\n\r\n", address).startsWith("HTTP/1.1 200"))
         }
     }
 
     @Test fun nearbyMessagesRequireAuthenticationAndStayOutOfSharedStorage() {
         val root = temporary.newFolder("messages")
         val received = java.util.concurrent.CopyOnWriteArrayList<String>()
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678",
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678",
             onNearbyMessage = { received += it }).use { server ->
-            val port = server.start().port
+            val port = ApprovedTestLink(server).also { link = it }.port
             val body = "Hello from the other phone"
             val anonymous = request(port,
                 "POST /nearby/message HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${body.toByteArray().size}\r\n\r\n$body")
@@ -139,16 +140,16 @@ class LanHttpServerTest {
         val root = temporary.newFolder("group-forged-host")
         val address = privateAddress()
         val claimedHost = if (address.hostAddress == "192.168.254.254") "192.168.254.253" else "192.168.254.254"
-        LanHttpServer(root, address, requestedCode = "12345678", groupMode = true).use { server ->
-            val port = server.start().port
+        LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678", groupMode = true).use { server ->
+            val port = ApprovedTestLink(server).also { link = it }.port
             val cookie = login(port, address)
-            val body = NearbyPairing.create(claimedHost, 25_001, "87654321", "Wrong host").encoded()
+            val body = NearbyPairing.create(claimedHost, 25_001, "87654321." + "A".repeat(43), "Wrong host").encoded()
             val response = request(port,
                 "POST /nearby/group/join HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\n" +
                     "Content-Length: ${body.toByteArray(StandardCharsets.UTF_8).size}\r\n\r\n$body", address)
             assertStatus(400, response)
             assertTrue(root.listFiles().orEmpty().isEmpty())
-            assertStatus(200, request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\n\r\n", address))
+            assertStatus(200, request(port, "GET /nearby/group/members HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\n\r\n", address))
         }
     }
 
@@ -156,11 +157,11 @@ class LanHttpServerTest {
         val root = temporary.newFolder("queued-upload")
         val updates = java.util.concurrent.CopyOnWriteArrayList<LanUploadProgress>()
         val started = java.util.concurrent.CountDownLatch(1)
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678", onUploadProgress = {
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678", onUploadProgress = {
             updates += it
             if (it.files.any { row -> row.status == TransferFileStatus.TRANSFERRING }) started.countDown()
         }).use { server ->
-            val port = server.start().port
+            val port = ApprovedTestLink(server).also { link = it }.port
             val cookie = login(port)
             val first = java.util.UUID.randomUUID().toString()
             val second = java.util.UUID.randomUUID().toString()
@@ -169,7 +170,7 @@ class LanHttpServerTest {
                 assertTrue(request(port, "POST /nearby/manifest HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\nX-AF-Batch-ID: $id\r\nContent-Length: ${body.toByteArray().size}\r\n\r\n$body").startsWith("HTTP/1.1 200"))
             }
             announce(first, "one.txt", 100)
-            Socket(InetAddress.getLoopbackAddress(), port).use { upload ->
+            requireNotNull(link).connected().use { upload ->
                 upload.soTimeout = 4_000
                 upload.getOutputStream().write("POST /upload?name=one.txt HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\nX-AF-Batch-ID: $first\r\nContent-Length: 100\r\n\r\npartial".toByteArray())
                 assertTrue(started.await(3, java.util.concurrent.TimeUnit.SECONDS))
@@ -196,11 +197,11 @@ class LanHttpServerTest {
         val root = temporary.newFolder("single-file-cancel")
         val updates = java.util.concurrent.CopyOnWriteArrayList<LanUploadProgress>()
         val started = java.util.concurrent.CountDownLatch(1)
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678", onUploadProgress = {
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678", onUploadProgress = {
             updates += it
             if (it.files.firstOrNull()?.status == TransferFileStatus.TRANSFERRING) started.countDown()
         }).use { server ->
-            val port = server.start().port
+            val port = ApprovedTestLink(server).also { link = it }.port
             val cookie = login(port)
             val batch = java.util.UUID.randomUUID().toString()
             val manifest = NearbyTransferManifest.encode(
@@ -214,7 +215,7 @@ class LanHttpServerTest {
                 ).startsWith("HTTP/1.1 200"),
             )
 
-            Socket(InetAddress.getLoopbackAddress(), port).use { upload ->
+            requireNotNull(link).connected().use { upload ->
                 upload.soTimeout = 4_000
                 upload.getOutputStream().write(
                     (
@@ -268,8 +269,8 @@ class LanHttpServerTest {
     @Test fun nearbyManifestRequiresAuthenticationAndPublishesOnlyCommittedKeepBothPaths() {
         val root = temporary.newFolder("manifest").apply { resolve("photo.txt").writeText("original") }
         val updates = java.util.concurrent.CopyOnWriteArrayList<LanUploadProgress>()
-        LanHttpServer(root, InetAddress.getLoopbackAddress(), requestedCode = "12345678", onUploadProgress = { updates += it }).use { server ->
-            val port = server.start().port
+        LanHttpServer(root, InetAddress.getLoopbackAddress(), requireSenderApproval = true, requestedCode = "12345678", onUploadProgress = { updates += it }).use { server ->
+            val port = ApprovedTestLink(server).also { link = it }.port
             val body = NearbyTransferManifest.encode(listOf(TransferFileProgress("photo.txt", 5), TransferFileProgress("empty.txt", 0)))
                 .toString(StandardCharsets.UTF_8)
             fun manifest(cookie: String) = request(port,
@@ -605,18 +606,18 @@ class LanHttpServerTest {
         val joined = java.util.concurrent.atomic.AtomicBoolean(false)
         val expired = java.util.concurrent.CountDownLatch(1)
         val address = privateAddress()
-        LanHttpServer(root, address, requestedCode = "12345678", groupMode = true, nowMillis = now::get,
+        LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678", groupMode = true, nowMillis = now::get,
             onGroupMembers = { _, members -> if (joined.get() && members.size == 1) expired.countDown() }).use { server ->
-            val port = server.start().port
+            val port = ApprovedTestLink(server).also { link = it }.port
             val cookie = login(port, address)
-            val peer = NearbyPairing.create(address.hostAddress, 24_001, "87654321", "Member")
+            val peer = NearbyPairing.create(requireNotNull(address.hostAddress), 24_001, "87654321." + "A".repeat(43), "Member")
             val body = peer.encoded()
             assertStatus(200, request(port, "POST /nearby/group/join HTTP/1.1\r\nHost: localhost\r\nCookie: $cookie\r\n" +
                 "Content-Length: ${body.toByteArray().size}\r\n\r\n$body", address))
             joined.set(true)
             now.addAndGet(31_000)
             assertTrue(expired.await(3, java.util.concurrent.TimeUnit.SECONDS))
-            assertTrue(request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nCookie: ${login(port, address)}\r\n\r\n", address)
+            assertTrue(request(port, "GET /nearby/group/members HTTP/1.1\r\nHost: localhost\r\nCookie: ${login(port, address)}\r\n\r\n", address)
                 .startsWith("HTTP/1.1 200"))
         }
     }
@@ -627,8 +628,8 @@ class LanHttpServerTest {
         val root = temporary.newFolder("private-group-picture")
         val address = privateAddress()
         val picture = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 0xd9.toByte())
-        LanHttpServer(root, address, requestedCode = "12345678", groupMode = true, groupBanner = picture).use { server ->
-            val port = server.start().port
+        LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678", groupMode = true, groupBanner = picture).use { server ->
+            val port = ApprovedTestLink(server).also { link = it }.port
             fun get(path: String, cookie: String? = null) = request(port,
                 "GET $path HTTP/1.1\r\nHost: localhost\r\n" + (cookie?.let { "Cookie: $it\r\n" } ?: "") + "\r\n", address)
             assertStatus(401, get("/nearby/group/banner"))
@@ -652,8 +653,8 @@ class LanHttpServerTest {
         val address = privateAddress()
         val legacy = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 0xd9.toByte())
         val high = legacy + ByteArray(70_000)
-        LanHttpServer(root, address, requestedCode = "12345678", groupMode = true, groupBanner = legacy, groupBannerHigh = high).use { server ->
-            val port = server.start().port
+        LanHttpServer(root, address, requireSenderApproval = true, requestedCode = "12345678", groupMode = true, groupBanner = legacy, groupBannerHigh = high).use { server ->
+            val port = ApprovedTestLink(server).also { link = it }.port
             fun get(path: String, cookie: String? = null) = request(port,
                 "GET $path HTTP/1.1\r\nHost: localhost\r\n" + (cookie?.let { "Cookie: $it\r\n" } ?: "") + "\r\n", address)
             assertStatus(401, get("/nearby/group/banner-v2"))
@@ -684,6 +685,7 @@ class LanHttpServerTest {
     }
 
     private fun login(port: Int, address: InetAddress = InetAddress.getLoopbackAddress()): String {
+        link?.let { return it.cookie() }
         val body = "code=12345678"
         val response = request(
             port,
@@ -715,7 +717,7 @@ class LanHttpServerTest {
             response.startsWith("HTTP/1.1 $expected "))
     }
 
-    private fun request(port: Int, request: String, address: InetAddress = InetAddress.getLoopbackAddress()): String = Socket().use { socket ->
+    private fun request(port: Int, request: String, address: InetAddress = InetAddress.getLoopbackAddress()): String = (link?.socket() ?: Socket()).use { socket ->
         // A pairing advertises this source address. Do not let a multi-interface CI
         // host route the fixture through a different interface and fail host binding.
         socket.bind(InetSocketAddress(address, 0))

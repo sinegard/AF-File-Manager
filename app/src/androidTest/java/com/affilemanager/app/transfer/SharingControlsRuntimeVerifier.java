@@ -162,7 +162,7 @@ public final class SharingControlsRuntimeVerifier {
                 copiedInvitation[0] = clip == null ? "" : clip.getItemAt(0).coerceToText(context).toString();
             });
             String payload = copiedInvitation[0];
-            if (payload.length() > 4096 || !payload.contains("://group?")) throw new AssertionError("Group invitation copy failed");
+            if (payload.length() > 4096 || !payload.contains("://group-tls?")) throw new AssertionError("Group invitation copy failed");
             qrDigest = hex(MessageDigest.getInstance("SHA-256").digest(payload.getBytes(StandardCharsets.UTF_8)));
             payload = null;
             click(test, await(test, n -> tag(n, "nearby_group_add_phone"), 10000));

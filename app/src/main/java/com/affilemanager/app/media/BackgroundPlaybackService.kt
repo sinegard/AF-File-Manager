@@ -1,5 +1,6 @@
 package com.affilemanager.app.media
 
+import androidx.core.net.toUri
 import com.affilemanager.app.ui.localization.appLanguageContext
 
 import android.app.Notification
@@ -145,7 +146,7 @@ class BackgroundPlaybackService : Service() {
 
     private fun startPlayback(intent: Intent) {
         val uriText = intent.getStringExtra("uri").orEmpty()
-        val uri = Uri.parse(uriText)
+        val uri = uriText.toUri()
         if (uriText.length > 16_384 || uri.scheme !in setOf("content", "file")) {
             finishPlayback(failed = true)
             return

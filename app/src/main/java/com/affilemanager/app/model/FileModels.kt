@@ -1,5 +1,6 @@
 package com.affilemanager.app.model
 
+import com.affilemanager.app.cleanup.TemporaryFileCandidate
 import java.io.File
 
 enum class EntryKind {
@@ -173,4 +174,6 @@ data class StorageAnalysis(
     val installerAndArchiveFiles: List<FileEntry> = emptyList(),
     val similarImageCandidates: List<FileEntry> = emptyList(),
     val oldMediaFiles: List<FileEntry> = emptyList(),
+    val temporaryFiles: List<TemporaryFileCandidate> = emptyList(),
+    val temporaryFilesTruncated: Boolean = false,
 )

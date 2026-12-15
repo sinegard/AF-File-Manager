@@ -64,7 +64,7 @@ class NearbySourcePreparerTest {
     @Test fun cancellationDuringTheReturnHandoffRemovesTheUndeliveredCopy() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val source = File(app.cacheDir, "cancel-share-${UUID.randomUUID()}.txt").apply { writeText("cancel fixture") }
-        val pipe = File(app.cacheDir, "cancel-feed-${UUID.randomUUID()}.txt")
+        val pipe = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "cancel-feed-${UUID.randomUUID()}.txt")
         android.system.Os.mkfifo(pipe.path, 384)
         val stageRoot = File(app.cacheDir, "nearby-send-staging")
         val before = stageRoot.listFiles().orEmpty().map(File::getName).toSet()
@@ -137,7 +137,7 @@ class NearbySourcePreparerTest {
     @Test
     fun systemDocumentIsStreamedDirectlyWithoutASecondLargeCacheCopy() = runBlocking {
         val application = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
-        val source = File(application.cacheDir, "direct-video-${UUID.randomUUID()}.mp4")
+        val source = File(java.io.File(application.cacheDir, "shares").apply { mkdirs() }, "direct-video-${UUID.randomUUID()}.mp4")
         val stageRoot = File(application.cacheDir, "nearby-send-staging")
         val before = stageRoot.listFiles().orEmpty().map(File::getName).toSet()
         val payload = ByteArray(4 * 1_024 * 1_024) { index -> (index and 0xff).toByte() }

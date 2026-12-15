@@ -34,7 +34,7 @@ class NearbyQueuedTransferTest {
             assertNull(result.url); assertNull(result.code)
             assertNotNull("Stopping the receiving service must retain its file results", result.incomingUpload)
             assertEquals(complete, result.incomingUpload!!.files.first())
-            assertEquals(TransferFileStatus.CANCELLED, result.incomingUpload!!.files.last().status)
+            assertEquals(TransferFileStatus.CANCELLED, result.incomingUpload.files.last().status)
         } finally { LanTransferController.publish(LanTransferState()) }
     }
 
@@ -44,7 +44,8 @@ class NearbyQueuedTransferTest {
         val original = File(app.cacheDir, "manifest-failure-${UUID.randomUUID()}.txt").apply { writeText("original remains") }
         val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .first { it is Inet4Address && it.isSiteLocalAddress }
-        val server = ServerSocket(0, 4, address).apply { soTimeout = 1_000 }
+        val listener = fixtureListener(address, 4)
+        val server = listener.socket.apply { soTimeout = 1_000 }
         val executor = Executors.newSingleThreadExecutor()
         val running = AtomicBoolean(true)
         val events = CopyOnWriteArrayList<Pair<String, String>>()
@@ -82,7 +83,7 @@ class NearbyQueuedTransferTest {
         }
         try {
             NearbyTransferController.connection.clear(); NearbyTransferController.clearFinished()
-            val peer = NearbyPairing.create(address.hostAddress!!, server.localPort, "12345678")
+            val peer = NearbyPairing.create(address.hostAddress!!, server.localPort, listener.code)
             suspend fun send(): String {
                 NearbyTransferController.start(app, peer,
                     app.graph.nearbySources.prepareLocalPaths(listOf(original.path)).getOrThrow())
@@ -117,17 +118,18 @@ class NearbyQueuedTransferTest {
         check(android.os.Build.MODEL.contains("sdk", ignoreCase = true))
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val original = File(app.cacheDir, "queue-original-${UUID.randomUUID()}.txt").apply { writeText("keep original") }
-        val stages = (1..2).map { File(app.cacheDir, "nearby-send-staging/${UUID.randomUUID()}").apply { check(mkdirs()) } }
+        val stages = (1..2).map { app.graph.operationCopies.createStage(com.affilemanager.app.cleanup.CopyArea.SEND) }
         val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .first { it is Inet4Address && it.isSiteLocalAddress }
         val accepted = CountDownLatch(1); val finish = CountDownLatch(1)
         val executor = Executors.newSingleThreadExecutor()
-        ServerSocket(0, 2, address).use { server ->
+        val listener = fixtureListener(address, 2)
+        listener.socket.use { server ->
             server.soTimeout = 5_000
             val worker = executor.submit { server.accept().use { accepted.countDown(); finish.await(5, TimeUnit.SECONDS) } }
             try {
                 NearbyTransferController.connection.clear(); NearbyTransferController.clearFinished()
-                val peer = NearbyPairing.create(address.hostAddress!!, server.localPort, "12345678")
+                val peer = NearbyPairing.create(address.hostAddress!!, server.localPort, listener.code)
                 stages.forEachIndexed { index, stage ->
                     val copy = File(stage, "copy-$index.txt").apply { original.copyTo(this) }
                     NearbyTransferController.start(app, peer, PreparedNearbyTransfer(listOf(copy.path),
@@ -154,7 +156,8 @@ class NearbyQueuedTransferTest {
         val second = File(root, "second.txt").apply { writeText("still here after copy") }
         val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .first { it is Inet4Address && it.isSiteLocalAddress }
-        val server = ServerSocket(0, 8, address).apply { soTimeout = 1_000 }
+        val listener = fixtureListener(address, 8)
+        val server = listener.socket.apply { soTimeout = 1_000 }
         val executor = Executors.newFixedThreadPool(4)
         val running = AtomicBoolean(true)
         val sockets = ConcurrentHashMap.newKeySet<Socket>()
@@ -210,7 +213,7 @@ class NearbyQueuedTransferTest {
         }
         try {
             NearbyTransferController.connection.clear(); NearbyTransferController.clearFinished()
-            val peer = NearbyPairing.create(address.hostAddress!!, server.localPort, "12345678", "queue receiver")
+            val peer = NearbyPairing.create(address.hostAddress!!, server.localPort, listener.code, "queue receiver")
             suspend fun send(file: File) = NearbyTransferController.start(app, peer, app.graph.nearbySources.prepareLocalPaths(listOf(file.path)).getOrThrow())
             suspend fun finish() = withTimeout(20_000) {
                 while (NearbyTransferController.state.value.status in setOf(NearbyTransferStatus.STARTING, NearbyTransferStatus.RUNNING)) delay(25)

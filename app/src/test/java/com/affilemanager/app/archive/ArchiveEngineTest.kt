@@ -13,6 +13,19 @@ class ArchiveEngineTest {
     @get:Rule
     val temporary = TemporaryFolder()
 
+    @Test fun storedRar4ListsAndExtractsTheSameBytes() = runBlocking {
+        // A self-contained RAR4 fixture: one stored file with header and content CRCs.
+        val archive = temporary.newFile("example.rar")
+        val hex = "526172211a0700cf907300000d0000000000000056037400802a000b0000000b000000034f788dc30000" +
+            "215c14300a00a481000073616d706c652e747874414620617263686976650ac43d7b00400700"
+        archive.writeBytes(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+        val engine = ArchiveEngine()
+        assertEquals("sample.txt", engine.list(archive).single().name)
+        val output = temporary.newFolder()
+        engine.extract(archive, output)
+        assertEquals("AF archive\n", File(output, "sample.txt").readText())
+    }
+
     @Test
     fun archiveTargetSizeParsingIsOptionalAndBounded() {
         assertEquals(null, ArchiveTargetSizeRules.parseMib(""))
@@ -223,6 +236,26 @@ class ArchiveEngineTest {
 
         assertTrue(result.isFailure)
         assertTrue(before.contentEquals(archive.readBytes()))
+    }
+
+    @Test fun allSelectableZipLevelsRoundTripWithAndWithoutEncryption() = runBlocking {
+        val source = temporary.newFile("levels.txt").apply { writeText("AF compression test\n".repeat(100)) }
+        val engine = ArchiveEngine()
+        for (level in ArchiveCompressionRules.MIN_LEVEL..ArchiveCompressionRules.MAX_LEVEL) {
+            for (encrypted in listOf(false, true)) {
+                val zip = File(temporary.root, "level-$level-$encrypted.zip")
+                val password = if (encrypted) "fixture-only".toCharArray() else null
+                engine.create(ArchiveFormat.ZIP, zip, listOf(source), password, compressionLevel = level)
+                val reader = if (password == null) net.lingala.zip4j.ZipFile(zip)
+                    else net.lingala.zip4j.ZipFile(zip, "fixture-only".toCharArray())
+                reader.use {
+                    val entry = it.fileHeaders.single()
+                    assertEquals(encrypted, entry.isEncrypted)
+                    val bytes = it.getInputStream(entry).use { stream -> stream.readBytes() }
+                    org.junit.Assert.assertArrayEquals(source.readBytes(), bytes)
+                }
+            }
+        }
     }
 
     @Test

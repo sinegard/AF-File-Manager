@@ -8,6 +8,18 @@ class NearbySendQueueTest {
     private val peer = NearbyPairing("192.168.1.10", 8080, "test-password")
     private fun source(name: String) = PreparedNearbyTransfer(listOf("/test/$name"), fileSizes = listOf(10))
 
+    @Test fun delayedCancellationCannotStopANewSelection() {
+        val queue = NearbySendQueue {}
+        val first = queue.enqueue(peer, source("first"), null)
+        val old = queue.pendingIds().toSet()
+        val next = queue.enqueue(peer, source("second"), null)
+        assertEquals(listOf(first.id), queue.cancel(old).map { it.id })
+        assertEquals(listOf(next.id), queue.pendingIds())
+        assertTrue(queue.cancel(old).isEmpty())
+        queue.ready(next.id, next.state.files, true)
+        assertEquals(next.id, queue.takeNext()?.id)
+    }
+
     @Test fun retryClaimsOnlyOneFailedRowAndCannotReplayCompletedOrActiveFiles() {
         val queue = NearbySendQueue { }
         val batch = queue.enqueue(peer, PreparedNearbyTransfer(listOf("/test/one", "/test/two", "/test/three"), fileSizes = listOf(10, 10, 10)), null)

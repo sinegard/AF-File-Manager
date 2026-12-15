@@ -57,9 +57,16 @@ class NearbyTransferHistoryRulesTest {
     }
 
     @Test
+    fun `no content means no log row even if a manifest had pending files`() {
+        val session = session().copy(totalFileCount = 3, totalBytes = 10)
+        assertEquals(emptyList<NearbyTransferHistorySession>(), NearbyTransferHistoryRules.normalize(listOf(session)))
+    }
+
+    @Test
     fun `history keeps only bounded newest sessions`() {
         val sessions = (0..NearbyTransferHistoryRules.MAX_SESSIONS + 4).map { index ->
             session(id = index.toString(), updated = index.toLong() + 1)
+                .copy(messages = listOf(NearbyChatMessage("id", "Sender", "hello", false, 1)))
         }
 
         val normalized = NearbyTransferHistoryRules.normalize(sessions)

@@ -29,7 +29,8 @@ object NearbyQrCode {
             size,
             size,
             mapOf(
-                EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+                // Long, percent-encoded group invitations still fit one version-40 QR.
+                EncodeHintType.ERROR_CORRECTION to if (payload.length > 2_200) ErrorCorrectionLevel.L else ErrorCorrectionLevel.M,
                 EncodeHintType.MARGIN to 2,
                 EncodeHintType.CHARACTER_SET to "UTF-8",
             ),

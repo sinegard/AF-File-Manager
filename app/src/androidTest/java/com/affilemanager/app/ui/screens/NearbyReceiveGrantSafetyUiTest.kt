@@ -124,7 +124,7 @@ class NearbyReceiveGrantSafetyUiTest {
                 assertEquals("owner original remains", app.contentResolver.openInputStream(Uri.parse(original.uri))!!.bufferedReader().use { it.readText() })
                 // The same listener and cookie work after consent; no pairing restart.
                 client.newCall(Request.Builder().url(receiver.url + "upload?name=after.txt").header("Cookie", cookie)
-                    .post("after real consent".toRequestBody()).build()).execute().use { assertEquals(it.body?.string(), 201, it.code) }
+                    .post("after real consent".toRequestBody()).build()).execute().use { assertEquals(it.body.string(), 201, it.code) }
                 val file = app.graph.safFiles.list(folder.uri).getOrThrow().single { it.name == "after.txt" }
                 assertEquals("after real consent", app.contentResolver.openInputStream(Uri.parse(file.uri))!!.bufferedReader().use { it.readText() })
             }

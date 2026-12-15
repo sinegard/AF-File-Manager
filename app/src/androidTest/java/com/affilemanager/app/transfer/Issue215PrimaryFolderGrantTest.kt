@@ -59,7 +59,7 @@ class Issue215PrimaryFolderGrantTest {
     @get:Rule val compose = createComposeRule()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val app get() = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
-    private val client = OkHttpClient.Builder().followRedirects(false).readTimeout(45, TimeUnit.SECONDS).build()
+    private var client = OkHttpClient.Builder().followRedirects(false).readTimeout(45, TimeUnit.SECONDS).build()
 
     @Test fun exactAndroidGrantRecoversSaveInTheSameCustomVideosAndPhotosFolders() {
         check(Build.MODEL.contains("sdk", ignoreCase = true)) { "Owned emulator only" }
@@ -106,7 +106,8 @@ class Issue215PrimaryFolderGrantTest {
                 requireSenderApproval = true, receivedFileCommitter = denyRawPublication,
                 onUploadProgress = LanTransferController::publishUpload).use { server ->
                 val session = server.start()
-                val endpoint = "http://127.0.0.1:${session.port}/"
+                client = NearbyTls.client(client, session.code)
+                val endpoint = session.url
                 val receiverId = UUID.randomUUID().toString()
                 LanTransferController.attachReceiver(store)
                 LanTransferController.publish(LanTransferState(status = LanTransferStatus.RUNNING, rootPath = root.path,

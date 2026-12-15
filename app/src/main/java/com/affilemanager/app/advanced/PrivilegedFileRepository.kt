@@ -427,7 +427,7 @@ class PrivilegedFileRepository(
                     }
                 }
                 backupMade = true
-                require(current?.hasSameContent(revisionOrNull(target)) == true) { "Failas pasikeitė" }
+                require(current.hasSameContent(revisionOrNull(target))) { "Failas pasikeitė" }
                 if (originalMetadata != null) {
                     val latestMetadata = PrivilegedFileMetadata.decode(metadataService.readFileMetadata(target.path))
                     require(originalMetadata.sameEntry(latestMetadata) && originalMetadata.sameSecurity(latestMetadata)) { "Failas pasikeitė" }

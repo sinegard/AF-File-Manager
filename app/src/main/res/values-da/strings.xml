@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">Sprog</string>
-    <string name="language_description">App-interface sproget. Feltet opfriskes efter en ændring.</string>
-    <string name="language_english">Engelsk</string>
-    <string name="language_lithuanian">Lietuvių</string>
     <string name="open_with_chooser_title">Åben “%1$s” med</string>
     <string name="edit_with_chooser_title">Redigere “%1$s” med</string>
     <string name="share_file_chooser_title">Del fil</string>
@@ -12,7 +8,7 @@
     <string name="lan_transfer_channel_name">Overførsel af lokale netværk</string>
     <string name="lan_transfer_channel_description">Kun vises, mens du kører LAN filoverførsel</string>
     <string name="lan_transfer_starting_title">Overførsel af AF File Manager LAN</string>
-    <string name="lan_transfer_starting_text">Startserver...</string>
+    <string name="lan_transfer_starting_text">Startserver…</string>
     <string name="lan_transfer_running_title">AF File Manager LAN overførsel kører</string>
     <string name="nearby_transfer_channel_name">Telefonoverførsel i nærheden</string>
     <string name="nearby_transfer_notification_title">AF File Manager telefonoverførsel</string>

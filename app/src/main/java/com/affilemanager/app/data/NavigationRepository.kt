@@ -1,5 +1,6 @@
 package com.affilemanager.app.data
 
+import com.affilemanager.app.core.commitChanges
 import android.content.Context
 import com.affilemanager.app.model.SearchFilters
 import com.affilemanager.app.model.EntryKind
@@ -173,7 +174,7 @@ class NavigationRepository(context: Context) {
             .put("hiddenToolIds", JSONArray().apply { normalized.hiddenToolIds.forEach(::put) })
             .toString()
         require(encoded.length <= MAX_HOME_CUSTOMIZATION_BYTES) { "Home customization is too large" }
-        check(preferences.edit().putString(KEY_HOME_CUSTOMIZATION, encoded).commit()) {
+        check(preferences.commitChanges { putString(KEY_HOME_CUSTOMIZATION, encoded) }) {
             "Home customization could not be saved"
         }
         return normalized
@@ -219,7 +220,7 @@ class NavigationRepository(context: Context) {
     }
 
     fun clearRecents() {
-        check(preferences.edit().remove(KEY_RECENTS).commit()) { "Istorijos išvalyti nepavyko" }
+        check(preferences.commitChanges { remove(KEY_RECENTS) }) { "Istorijos išvalyti nepavyko" }
     }
 
     fun thumbnailsEnabled(directoryIdentity: String): Boolean {
@@ -326,12 +327,12 @@ class NavigationRepository(context: Context) {
             .put("sortDirection", defaults.sortDirection.name)
             .toString()
         require(encoded.length <= MAX_DIRECTORY_DISPLAY_BYTES) { "Bendras rodinio nustatymas per didelis" }
-        val editor = preferences.edit()
-            .putString(KEY_DIRECTORY_DISPLAY_DEFAULTS, encoded)
-            .putString(KEY_DIRECTORY_DISPLAY_INDEX, "[]")
-            .remove(KEY_THUMBNAIL_DIRECTORIES)
-        index.forEach { digest -> editor.remove("$KEY_DIRECTORY_DISPLAY_PREFIX$digest") }
-        check(editor.commit()) { "Bendro rodinio nustatymo įrašyti nepavyko" }
+        check(preferences.commitChanges {
+            putString(KEY_DIRECTORY_DISPLAY_DEFAULTS, encoded)
+            putString(KEY_DIRECTORY_DISPLAY_INDEX, "[]")
+            remove(KEY_THUMBNAIL_DIRECTORIES)
+            index.forEach { digest -> remove("$KEY_DIRECTORY_DISPLAY_PREFIX$digest") }
+        }) { "Bendro rodinio nustatymo įrašyti nepavyko" }
     }
 
     @Synchronized
@@ -340,11 +341,12 @@ class NavigationRepository(context: Context) {
         val digest = directoryDisplayDigest(identity)
         val index = readStringArray(KEY_DIRECTORY_DISPLAY_INDEX, MAX_DIRECTORY_DISPLAY_SETTINGS)
         val updated = index.filterNot { it == digest }
-        val editor = preferences.edit().remove("$KEY_DIRECTORY_DISPLAY_PREFIX$digest")
-        if (updated != index) {
-            editor.putString(KEY_DIRECTORY_DISPLAY_INDEX, JSONArray().apply { updated.forEach(::put) }.toString())
-        }
-        check(editor.commit()) { "Katalogo rodinio nustatymo pašalinti nepavyko" }
+        check(preferences.commitChanges {
+            remove("$KEY_DIRECTORY_DISPLAY_PREFIX$digest")
+            if (updated != index) {
+                putString(KEY_DIRECTORY_DISPLAY_INDEX, JSONArray().apply { updated.forEach(::put) }.toString())
+            }
+        }) { "Katalogo rodinio nustatymo pašalinti nepavyko" }
     }
 
     fun savedSearches(): List<SavedSearch> {
@@ -473,11 +475,11 @@ class NavigationRepository(context: Context) {
         index += digest
         val evicted = mutableListOf<String>()
         while (index.size > MAX_DIRECTORY_DISPLAY_SETTINGS) evicted += index.removeAt(0)
-        val editor = preferences.edit()
-            .putString("$KEY_DIRECTORY_DISPLAY_PREFIX$digest", encoded)
-            .putString(KEY_DIRECTORY_DISPLAY_INDEX, JSONArray().apply { index.forEach(::put) }.toString())
-        evicted.forEach { editor.remove("$KEY_DIRECTORY_DISPLAY_PREFIX$it") }
-        check(editor.commit()) { "Katalogo rodinio nustatymo įrašyti nepavyko" }
+        check(preferences.commitChanges {
+            putString("$KEY_DIRECTORY_DISPLAY_PREFIX$digest", encoded)
+            putString(KEY_DIRECTORY_DISPLAY_INDEX, JSONArray().apply { index.forEach(::put) }.toString())
+            evicted.forEach { remove("$KEY_DIRECTORY_DISPLAY_PREFIX$it") }
+        }) { "Katalogo rodinio nustatymo įrašyti nepavyko" }
     }
 
     private fun directoryDisplayDigest(identity: String): String = MessageDigest.getInstance("SHA-256")
@@ -538,7 +540,7 @@ class NavigationRepository(context: Context) {
     }
 
     private fun commit(key: String, value: JSONArray) {
-        check(preferences.edit().putString(key, value.toString()).commit()) { "Nustatymų įrašyti nepavyko" }
+        check(preferences.commitChanges { putString(key, value.toString()) }) { "Nustatymų įrašyti nepavyko" }
     }
 
     private fun JSONObject.optionalLong(key: String): Long? = if (has(key) && !isNull(key)) getLong(key) else null

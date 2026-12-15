@@ -41,7 +41,7 @@ class NearbyBulkPickerUiTest {
         val files = List(count) { index -> FileEntry("/fixture/f$index.txt", "f$index.txt", EntryKind.DOCUMENT, 0, 0, false, true, true) }
         val folders = List(8_000) { index -> FileEntry("/fixture/d$index", "d$index", EntryKind.DIRECTORY, 0, 0, false, true, true) }
         compose.setContent {
-            val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale(language.value))) }
+            val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.forLanguageTag(language.value))) }
             val density = LocalDensity.current
             CompositionLocalProvider(LocalConfiguration provides config,
                 LocalDensity provides Density(density.density, 1.5f),

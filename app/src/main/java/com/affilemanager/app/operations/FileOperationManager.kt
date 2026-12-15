@@ -216,6 +216,14 @@ class FileOperationManager(
                     }
                 }
                 runningJobs[request.id] = operationJob
+                // A timeout may cancel the lazy job before its try/finally ever runs.
+                operationJob.invokeOnCompletion { cause ->
+                    if (cause is CancellationException && runningJobs.remove(request.id, operationJob)) {
+                        pauseSignals.remove(request.id)
+                        update(request.id) { copy(status = OperationStatus.CANCELLED, finishedAtMillis = System.currentTimeMillis()) }
+                    }
+                }
+                if (cancelledBeforeStart.remove(request.id)) operationJob.cancel()
                 operationJob.start()
                 operationJob.join()
             }
@@ -265,13 +273,25 @@ class FileOperationManager(
         pauseSignals[id]?.value = false
     }
 
+    internal fun cancelPendingOperations() {
+        _operations.value.filter { it.status == OperationStatus.QUEUED }.forEach { cancel(it.id) }
+        runningJobs.values.forEach { it.cancel() }
+        _operations.value.filter { it.status == OperationStatus.RUNNING || it.status == OperationStatus.PAUSED }
+            .forEach { cancel(it.id) }
+    }
+
     fun cancel(id: String) {
         val job = runningJobs[id]
         if (job != null) {
             job.cancel()
         } else {
+            if (_operations.value.none { it.id == id && it.status in setOf(OperationStatus.RUNNING, OperationStatus.PAUSED, OperationStatus.QUEUED) }) return
             cancelledBeforeStart.add(id)
-            update(id) { copy(status = OperationStatus.CANCELLED, finishedAtMillis = System.currentTimeMillis()) }
+            runningJobs[id]?.let { cancelledBeforeStart.remove(id); it.cancel(); return }
+            update(id) {
+                if (status in setOf(OperationStatus.RUNNING, OperationStatus.PAUSED, OperationStatus.QUEUED))
+                    copy(status = OperationStatus.CANCELLED, finishedAtMillis = System.currentTimeMillis()) else this
+            }
         }
     }
 

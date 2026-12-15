@@ -9,6 +9,17 @@ import org.junit.Test
 import java.nio.file.Files
 
 class RemotePreviewCacheTest {
+    @Test fun outOfSpaceDoesNotDiscardThePreviousPreview() = withTemporaryDirectory { root ->
+        var available: Long? = 32L * 1024 * 1024 + 4
+        val cache = RemotePreviewCache(root, availableBytes = { available })
+        val first = cache.createDestination("profile", entry("first", 4)).apply { writeText("keep") }
+        for (bytes in listOf(0L, null, 32L * 1024 * 1024 + 3)) {
+            available = bytes
+            assertThrows(IllegalArgumentException::class.java) { cache.createDestination("profile", entry("next", 4)) }
+            assertEquals("keep", first.readText())
+        }
+    }
+
     @Test
     fun createsContainedDestinationWithoutUsingRemoteNameAsAPath() = withTemporaryDirectory { cacheRoot ->
         val cache = RemotePreviewCache(cacheRoot) { "request-one" }

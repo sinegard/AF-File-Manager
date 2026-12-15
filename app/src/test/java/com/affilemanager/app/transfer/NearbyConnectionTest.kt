@@ -7,7 +7,7 @@ class NearbyConnectionTest {
     @Test fun advertisedBatchLimitsArePeerLocalAndResetOnExpiry() {
         var time = 0L
         val connection = NearbyConnection { time }
-        val first = NearbyPairing.create("192.168.1.2", 8080, "12345678")
+        val first = NearbyPairing.create("192.168.1.2", 8080, "12345678." + "A".repeat(43))
         val second = first.copy(host = "192.168.1.3")
         connection.beginGroup(listOf(first, second))
         connection.remember(first, "af_session=first", expires = 100L)
@@ -26,7 +26,7 @@ class NearbyConnectionTest {
     @Test fun groupSessionsAreIsolatedReusedAndForgottenOnExpiryOrAnUnrelatedPeer() {
         var time = 0L
         val connection = NearbyConnection { time }
-        val first = NearbyPairing.create("192.168.1.2", 8080, "12345678")
+        val first = NearbyPairing.create("192.168.1.2", 8080, "12345678." + "A".repeat(43))
         val second = first.copy(host = "192.168.1.3")
         connection.beginGroup(listOf(first, second))
         connection.remember(first, "af_session=first", expires = 100L)
@@ -50,7 +50,7 @@ class NearbyConnectionTest {
     }
     @Test fun rejectedSessionIsForgottenWithoutClearingAnotherPeerOrRetryingFiles() {
         val connection = NearbyConnection { 0L }
-        val peer = NearbyPairing.create("192.168.1.2", 8080, "12345678")
+        val peer = NearbyPairing.create("192.168.1.2", 8080, "12345678." + "A".repeat(43))
         connection.remember(peer, "af_session=private")
         assertFalse(connection.clearIfRejected(peer, 500))
         assertTrue(connection.clearIfRejected(peer.copy(port = 8081), 401))
@@ -62,7 +62,7 @@ class NearbyConnectionTest {
     @Test fun repeatedBatchesReuseOnlyTheExactPeerAndExpireWithoutRenewingOnReads() {
         var time = 100L
         val connection = NearbyConnection { time }
-        val peer = NearbyPairing.create("192.168.1.2", 8080, "12345678")
+        val peer = NearbyPairing.create("192.168.1.2", 8080, "12345678." + "A".repeat(43))
         connection.remember(peer, "af_session=private", expires = 200L)
         assertEquals("af_session=private", connection.cookieFor(peer))
         assertNull(connection.cookieFor(peer.copy(code = "87654321")))
@@ -75,7 +75,7 @@ class NearbyConnectionTest {
     @Test fun changingPeerAndDisconnectForgetOldCredentialsWhileManualLifetimeNeedsExplicitClear() {
         var time = 0L
         val connection = NearbyConnection { time }
-        val peer = NearbyPairing.create("192.168.1.2", 8080, "12345678")
+        val peer = NearbyPairing.create("192.168.1.2", 8080, "12345678." + "A".repeat(43))
         connection.remember(peer, "af_session=private", expires = Long.MAX_VALUE)
         connection.remember(peer.copy(port = 8081))
         assertNull(connection.cookieFor(peer.copy(port = 8081)))
@@ -91,7 +91,7 @@ class NearbyConnectionTest {
     @Test fun aRemoteTimedLifetimeCannotExceedTwoHours() {
         var time = 0L
         val connection = NearbyConnection { time }
-        val peer = NearbyPairing.create("192.168.1.2", 8080, "12345678")
+        val peer = NearbyPairing.create("192.168.1.2", 8080, "12345678." + "A".repeat(43))
         connection.remember(peer, "af_session=private", expires = Long.MAX_VALUE - 1)
         time = LanSessionDuration.MAX_TIMED_MINUTES * 60_000L - 1
         assertNotNull(connection.cookieFor(peer))

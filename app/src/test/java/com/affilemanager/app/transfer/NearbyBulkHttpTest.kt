@@ -11,13 +11,15 @@ import java.util.UUID
 class NearbyBulkHttpTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    private lateinit var link: ApprovedTestLink
+
     @Test fun authenticatedBulkSessionSurvivesTheOldTenThousandRequestBoundary() {
-        LanHttpServer(temporary.newFolder("receiver"), InetAddress.getLoopbackAddress(), requestedCode = "12345678").use { server ->
-            val port = server.start().port
-            val login = request(port, "POST", "/login", body = "code=12345678".toByteArray())
-            assertTrue(login.startsWith("HTTP/1.1 200"))
-            assertTrue(login.contains("${NearbyTransferCapacity.HEADER}: 30000\r\n"))
-            val cookie = login.lineSequence().first { it.startsWith("Set-Cookie:") }.substringAfter(": ").substringBefore(';')
+        LanHttpServer(temporary.newFolder("receiver"), InetAddress.getLoopbackAddress(), requireSenderApproval = true).use { server ->
+            link = ApprovedTestLink(server)
+            val port = link.port
+            val login = link.approve()
+            assertEquals("30000", login[NearbyTransferCapacity.HEADER])
+            val cookie = requireNotNull(login["Set-Cookie"]).substringBefore(';')
             val batch = UUID.randomUUID().toString()
             val manifest = NearbyTransferManifest.encode(List(30_000) { TransferFileProgress("$it.txt", 0) })
             assertTrue(request(port, "POST", "/nearby/manifest", cookie, batch, manifest).startsWith("HTTP/1.1 200"))
@@ -31,7 +33,7 @@ class NearbyBulkHttpTest {
     }
 
     private fun request(port: Int, method: String, route: String, cookie: String = "", batch: String = "", body: ByteArray = byteArrayOf()): String =
-        Socket(InetAddress.getLoopbackAddress(), port).use { socket ->
+        link.connected().also { check(it.port == port) }.use { socket ->
             socket.soTimeout = 5_000
             val header = buildString {
                 append("$method $route HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: ${body.size}\r\n")

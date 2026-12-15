@@ -1,5 +1,7 @@
 package com.affilemanager.app.ui.preview
 
+import com.affilemanager.app.core.StorageSpace
+
 import com.affilemanager.app.network.RemoteEntry
 import java.io.File
 import java.security.MessageDigest
@@ -11,6 +13,7 @@ import java.util.UUID
  */
 internal class RemotePreviewCache(
     cacheDirectory: File,
+    private val availableBytes: (File) -> Long? = StorageSpace::available,
     private val tokenFactory: () -> String = { UUID.randomUUID().toString() },
 ) {
     companion object {
@@ -31,15 +34,12 @@ internal class RemotePreviewCache(
         require(profileId.isNotBlank()) { "Remote preview profile is missing" }
         require(!entry.directory) { "Folders cannot be opened as files" }
         require(entry.sizeBytes in 0..MAX_FILE_BYTES) { "Remote preview file exceeds the size limit" }
+        ensureRoot()
+        require(StorageSpace.fits(availableBytes(root), entry.sizeBytes, MIN_FREE_SPACE_BYTES)) {
+            "Not enough free space for remote preview"
+        }
         require(clearStale()) { "Could not clear the previous remote preview" }
         ensureRoot()
-
-        val usable = root.usableSpace
-        if (usable > 0) {
-            require(entry.sizeBytes <= (usable - MIN_FREE_SPACE_BYTES).coerceAtLeast(0)) {
-                "Not enough free space for remote preview"
-            }
-        }
 
         val identity = buildString {
             append(profileId)

@@ -46,7 +46,7 @@ class FtpUploadCleanupTest {
         // Coroutine stack recovery may wrap/copy IOException across Dispatchers.IO;
         // the original and its suppressed cleanup error remain in its cause chain.
         assertTrue("Cleanup failure missing from ${failure!!.stackTraceToString()}",
-            generateSequence(failure as Throwable) { it.cause }.take(8)
+            generateSequence(failure) { it.cause }.take(8)
                 .flatMap { it.suppressed.asSequence() }.any { it.message == "cleanup denied" })
         assertEquals("old", files.getValue("/target.txt").toString(Charsets.UTF_8))
         assertEquals("new", source.readText())

@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.editor
 
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -89,7 +90,7 @@ fun FullTextEditor(
     var matchCase by remember(sourceKey) { mutableStateOf(false) }
     var wholeWord by remember(sourceKey) { mutableStateOf(false) }
     var wordWrap by remember(sourceKey) { mutableStateOf(true) }
-    var fontSize by remember(sourceKey) { mutableStateOf(14f) }
+    var fontSize by remember(sourceKey) { mutableFloatStateOf(14f) }
     var language by remember(sourceKey, fileName) { mutableStateOf(EditorLanguage.detect(fileName)) }
     var showLanguageMenu by remember { mutableStateOf(false) }
     var showEncodingMenu by remember { mutableStateOf(false) }

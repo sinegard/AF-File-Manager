@@ -52,7 +52,7 @@ class NearbyReceiveLocationUiTest {
         val language = mutableStateOf("en")
         try {
             compose.setContent {
-                val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale(language.value))) }
+                val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.forLanguageTag(language.value))) }
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalConfiguration provides config, LocalDensity provides Density(density.density, 1.5f),
                     LocalLayoutDirection provides if (language.value == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr) {

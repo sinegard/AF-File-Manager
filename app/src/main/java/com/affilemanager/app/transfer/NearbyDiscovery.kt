@@ -44,7 +44,7 @@ internal object NearbyDiscoveryPayload {
     }
 
     fun attributes(pairing: NearbyPairing, receiverName: String, deviceName: String, groupName: String? = null): Map<String, ByteArray> = mapOf(
-        "v" to "2".toByteArray(StandardCharsets.UTF_8),
+        "v" to "3".toByteArray(StandardCharsets.UTF_8),
         "name" to attributeText(receiverName),
         "device" to attributeText(deviceName),
         "host" to pairing.host.toByteArray(StandardCharsets.US_ASCII),
@@ -56,7 +56,7 @@ internal object NearbyDiscoveryPayload {
         resolvedHost: String?,
         attributes: Map<String, ByteArray>,
     ): NearbyDiscoveredDevice? = runCatching {
-        require(text(attributes, "v") == "2" && attributes.size <= 8 &&
+        require(text(attributes, "v") == "3" && attributes.size <= 8 &&
             attributes.keys.none { it.lowercase() in setOf("code", "cookie", "token", "password", "pairing") }) { "Nepalaikoma radimo versija" }
         val receiver = clean(text(attributes, "name"), NearbyPairing.MAX_NAME_LENGTH)
         val device = clean(text(attributes, "device"), NearbyPairing.MAX_NAME_LENGTH)

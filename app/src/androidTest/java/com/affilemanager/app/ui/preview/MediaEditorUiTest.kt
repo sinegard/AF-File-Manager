@@ -1,5 +1,6 @@
 package com.affilemanager.app.ui.preview
 
+import com.affilemanager.app.AFFileManagerApplication
 import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
@@ -45,7 +46,7 @@ class MediaEditorUiTest {
         val wave=root.resolve("source.wav").also{MediaTestFixtures.wav(it)}
         val uri=android.net.Uri.fromFile(wave)
         val wma=kotlinx.coroutines.runBlocking {MediaExportEngine(context).export(wave,uri,MediaExportEngine.info(context,uri,wave.length()),MediaEditOptions(MediaExportFormat.WMA,0,2000),"source")}
-        val store=EditSessionStore(root.resolve("sessions").apply{mkdir()})
+        val store = (context.applicationContext as AFFileManagerApplication).graph.editSessions
         val session=store.prepareFromFile("wma",wma.displayName,wma.format.mimeType,wma.file,EditOrigin.Local(wma.file.path,true),wma.file.lastModified(),false)
         val source=PreviewSource.Working(PreviewSource.Local(FileEntry(wma.file.path,wma.displayName,EntryKind.AUDIO,wma.file.length(),wma.file.lastModified(),false,true,true)),session)
         val shown=mutableStateOf(true)
@@ -69,7 +70,7 @@ class MediaEditorUiTest {
         val root = File(context.cacheDir, "media-error-ui-${UUID.randomUUID()}").apply { check(mkdir()) }
         val file = root.resolve("original.wav").also { MediaTestFixtures.wav(it) }
         val before = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
-        val store = EditSessionStore(root.resolve("sessions").apply { mkdir() })
+        val store = (context.applicationContext as AFFileManagerApplication).graph.editSessions
         val session = store.prepareFromFile("fixture", file.name, "audio/wav", file, EditOrigin.Local(file.path, true), file.lastModified(), false)
         val source = PreviewSource.Working(PreviewSource.Local(FileEntry(file.path, file.name, EntryKind.AUDIO, file.length(), file.lastModified(), false, true, true)), session)
         val exports = File(context.cacheDir, "media-exports")
@@ -106,7 +107,7 @@ class MediaEditorUiTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = File(context.cacheDir, "media-languages-${UUID.randomUUID()}").apply { check(mkdir()) }
         val file = root.resolve("video.mp4").also { MediaTestFixtures.video(it) }
-        val store = EditSessionStore(root.resolve("sessions").apply { mkdir() })
+        val store = (context.applicationContext as AFFileManagerApplication).graph.editSessions
         val session = store.prepareFromFile("video", file.name, "video/mp4", file, EditOrigin.Local(file.path, true), file.lastModified(), false)
         val source = PreviewSource.Working(PreviewSource.Local(FileEntry(file.path, file.name, EntryKind.VIDEO, file.length(), file.lastModified(), false, true, true)), session)
         val language = mutableStateOf("en")
@@ -152,7 +153,7 @@ class MediaEditorUiTest {
         val root = File(context.cacheDir, "media-formats-${UUID.randomUUID()}").apply { check(mkdir()) }
         val file = root.resolve("video.mp4").also { MediaTestFixtures.video(it) }
         val before = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
-        val store = EditSessionStore(root.resolve("sessions").apply { mkdir() })
+        val store = (context.applicationContext as AFFileManagerApplication).graph.editSessions
         val session = store.prepareFromFile("video", file.name, "video/mp4", file, EditOrigin.Local(file.path, true), file.lastModified(), false)
         val source = PreviewSource.Working(PreviewSource.Local(FileEntry(file.path, file.name, EntryKind.VIDEO, file.length(), file.lastModified(), false, true, true)), session)
         val shown = mutableStateOf(true)
@@ -184,7 +185,7 @@ class MediaEditorUiTest {
         val root = File(context.cacheDir, "media-ui-${UUID.randomUUID()}").apply { check(mkdir()) }
         val file = root.resolve("original audio with a long name.wav").also { MediaTestFixtures.wav(it) }
         val before = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
-        val store = EditSessionStore(root.resolve("sessions").apply { mkdir() })
+        val store = (context.applicationContext as AFFileManagerApplication).graph.editSessions
         val session = store.prepareFromFile("fixture", file.name, "audio/wav", file, EditOrigin.Local(file.path, true), file.lastModified(), false)
         val source = PreviewSource.Working(PreviewSource.Local(FileEntry(file.path, file.name, EntryKind.AUDIO, file.length(), file.lastModified(), false, true, true)), session)
         val config = Configuration(context.resources.configuration).apply { setLocales(LocaleList(Locale.forLanguageTag(language))); this.fontScale = fontScale }
@@ -260,7 +261,7 @@ class MediaEditorUiTest {
         val root = File(context.cacheDir, "media-video-ui-${UUID.randomUUID()}").apply { check(mkdir()) }
         val file = root.resolve("video.mp4").also { MediaTestFixtures.video(it, false) }
         val before = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
-        val store = EditSessionStore(root.resolve("sessions").apply { mkdir() })
+        val store = (context.applicationContext as AFFileManagerApplication).graph.editSessions
         val session = store.prepareFromFile("video", file.name, "video/mp4", file, EditOrigin.Local(file.path, true), file.lastModified(), false)
         val source = PreviewSource.Working(PreviewSource.Local(FileEntry(file.path, file.name, EntryKind.VIDEO, file.length(), file.lastModified(), false, true, true)), session)
         val shown = mutableStateOf(true)

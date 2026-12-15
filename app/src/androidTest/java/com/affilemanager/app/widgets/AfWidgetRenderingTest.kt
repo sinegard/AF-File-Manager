@@ -186,7 +186,7 @@ class AfWidgetRenderingTest {
             var model: com.affilemanager.app.ui.MainViewModel? = null
             instrumentation.runOnMainSync {
                 model = androidx.lifecycle.ViewModelProvider(activity)[com.affilemanager.app.ui.MainViewModel::class.java]
-                model!!.setSection(com.affilemanager.app.ui.AppSection.FILES)
+                model.setSection(com.affilemanager.app.ui.AppSection.FILES)
                 host.startListening()
                 widget = host.createView(activity, id, manager.getAppWidgetInfo(id))
                 activity.findViewById<FrameLayout>(android.R.id.content).addView(widget, FrameLayout.LayoutParams(600, 600))
@@ -202,7 +202,7 @@ class AfWidgetRenderingTest {
             instrumentation.runOnMainSync { assertTrue("Visible widget content has no explicit action", widget!!.findViewById<TextView>(R.id.widget_details).performClick()) }
             val openedBy = android.os.SystemClock.elapsedRealtime() + 10_000
             while (model!!.section.value != com.affilemanager.app.ui.AppSection.ANALYZE && android.os.SystemClock.elapsedRealtime() < openedBy) android.os.SystemClock.sleep(40)
-            assertEquals(com.affilemanager.app.ui.AppSection.ANALYZE, model!!.section.value)
+            assertEquals(com.affilemanager.app.ui.AppSection.ANALYZE, model.section.value)
             assertFalse(activity.isFinishing)
         } finally {
             instrumentation.runOnMainSync { current?.finish() }

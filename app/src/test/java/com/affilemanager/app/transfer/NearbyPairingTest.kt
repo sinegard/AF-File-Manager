@@ -7,16 +7,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NearbyPairingTest {
+    @Test fun oldCodesAndInvitesWithoutAPinAreRejectedBeforeConnecting() {
+        val raw = NearbyPairing("192.168.43.1", 49152, "12345678")
+        assertThrows(IllegalArgumentException::class.java) { NearbyPairing.parse(raw.encoded()) }
+        assertThrows(IllegalArgumentException::class.java) { NearbyGroupInvite.parse(NearbyGroupInvite(raw).encoded()) }
+        val valid = raw.copy(code = raw.code + "." + "A".repeat(43)).encoded()
+        assertThrows(IllegalArgumentException::class.java) { NearbyPairing.parse(valid.replace("receive-tls", "receive")) }
+    }
+
     @Test
     fun roundTripKeepsPrivateDestinationAndSecret() {
-        val original = NearbyPairing.create("192.168.43.1", 49152, "12345678", "Test phone")
+        val original = NearbyPairing.create("192.168.43.1", 49152, "12345678." + "A".repeat(43), "Test phone")
         assertEquals(original, NearbyPairing.parse(original.encoded()))
     }
 
     @Test
     fun rejectsPublicOrLookalikeDestinations() {
         assertThrows(IllegalArgumentException::class.java) {
-            NearbyPairing.create("203.0.113.10", 49152, "12345678")
+            NearbyPairing.create("203.0.113.10", 49152, "12345678." + "A".repeat(43))
         }
         assertThrows(IllegalArgumentException::class.java) {
             NearbyPairing.parse("https://192.168.1.2:49152/?code=12345678")

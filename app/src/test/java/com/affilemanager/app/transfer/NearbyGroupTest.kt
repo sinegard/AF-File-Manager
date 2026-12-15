@@ -14,7 +14,9 @@ class NearbyGroupTest {
         val release = java.util.concurrent.CountDownLatch(1)
         val finished = java.util.concurrent.CountDownLatch(1)
         val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
-        java.net.ServerSocket(0, 2, address).use { server ->
+        val listener = NearbyTls.listen(requireNotNull(address.hostAddress), "12345678")
+        listener.socket.use { server ->
+            server.bind(java.net.InetSocketAddress(address, 0), 2)
             val worker = Thread {
                 try {
                     server.soTimeout = 3_000
@@ -36,7 +38,7 @@ class NearbyGroupTest {
                 finally { finished.countDown() }
             }.apply { isDaemon = true; start() }
             try {
-                val invite = NearbyGroupInvite(NearbyPairing.create(address.hostAddress, server.localPort, "12345678", "Old host"), "Old group")
+                val invite = NearbyGroupInvite(NearbyPairing.create(requireNotNull(address.hostAddress), server.localPort, listener.code, "Old host"), "Old group")
                 NearbyGroupController.join(invite, pairing(2))
                 assertTrue(accepted.await(3, java.util.concurrent.TimeUnit.SECONDS))
                 NearbyGroupController.leave()
@@ -83,7 +85,7 @@ class NearbyGroupTest {
     private fun pairing(index: Int) = NearbyPairing.create(
         host = "192.168.1.${index + 10}",
         port = 20_000 + index,
-        code = (10_000_000 + index).toString(),
+        code = (10_000_000 + index).toString() + "." + "A".repeat(43),
         receiverName = "Phone $index",
     )
 

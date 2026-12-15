@@ -55,6 +55,13 @@ object FileSystemRules {
         return source.canonicalFile
     }
 
+    /** Callers supply previously resolved absolute paths. Avoid pairwise disk lookups in bulk selections. */
+    internal fun compactSourceRoots(sources: List<File>): List<File> {
+        val paths = sources.associateBy { it.toPath().normalize() }
+        return paths.filterKeys { path -> generateSequence(path.parent) { it.parent }.none(paths::containsKey) }
+            .values.sortedWith(compareBy({ it.toPath().nameCount }, { it.path }))
+    }
+
     fun keepBothTarget(original: File): File {
         if (!Files.exists(original.toPath(), LinkOption.NOFOLLOW_LINKS)) return original
         val parent = original.parentFile ?: return original

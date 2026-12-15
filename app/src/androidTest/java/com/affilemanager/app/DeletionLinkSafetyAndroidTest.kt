@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.affilemanager.app.data.TrashRepository
 import com.affilemanager.app.operations.LocalFileOperator
 import com.affilemanager.app.operations.OperationContext
+import com.affilemanager.app.transfer.NearbyStagingCleanup
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +15,20 @@ import java.util.UUID
 
 /** All link targets are our own private fixtures, never another app or a user folder. */
 class DeletionLinkSafetyAndroidTest {
+    @Test fun cancellingNearbyTransferUnlinksButNeverFollowsNestedLinks() {
+        val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
+        val root = File(app.cacheDir, "cleanup-link-${UUID.randomUUID()}").apply { check(mkdir()) }
+        try {
+            val stage = File(root, "staging/batch").apply { check(mkdirs()) }
+            val outside = File(root, "originals").apply { check(mkdir()) }
+            val original = File(outside, "keep.txt").apply { writeText("keep me") }
+            Files.createSymbolicLink(File(stage, "link").toPath(), outside.toPath())
+            assertTrue(NearbyStagingCleanup.delete(requireNotNull(stage.parentFile), stage.path))
+            assertFalse(stage.exists())
+            assertEquals("keep me", original.readText())
+        } finally { removeFixtureWithoutFollowingLinks(root) }
+    }
+
     @Test fun deletingAFolderDoesNotDeleteTheContentsOfItsLinkedOutsideFolder() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val root = File(app.cacheDir, "delete-link-${UUID.randomUUID()}").apply { check(mkdir()) }

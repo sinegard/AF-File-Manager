@@ -1,5 +1,6 @@
 package com.affilemanager.app.transfer
 
+import androidx.core.net.toUri
 import android.app.Application
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -7,6 +8,8 @@ import android.provider.ContactsContract
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
 import com.affilemanager.app.core.FileSystemRules
+import com.affilemanager.app.cleanup.CopyArea
+import com.affilemanager.app.cleanup.operationCopies
 import com.affilemanager.app.data.FileCategoryRepository
 import com.affilemanager.app.model.FileEntry
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +18,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
-import java.util.UUID
 import kotlin.coroutines.coroutineContext
 
 data class PreparedNearbyTransfer(
@@ -44,6 +46,32 @@ data class PreparedNearbyTransfer(
     }
 }
 
+/** Single owned, initially empty contact stage. Reserve names before opening any output. */
+internal class ContactExportNames {
+    private val used = HashSet<String>()
+    private val suffix = HashMap<String, Int>()
+
+    fun next(name: String): String {
+        var end = minOf(name.length, 220)
+        if (end > 0 && name[end - 1].isHighSurrogate()) end--
+        while (end > 0 && name.substring(0, end).toByteArray().size > 220) {
+            end = name.offsetByCodePoints(end, -1)
+        }
+        val stem = name.substring(0, end).trimEnd().ifBlank { "contact" }
+        val key = stem.lowercase(java.util.Locale.ROOT)
+        var number = suffix[key] ?: 0
+        while (number <= NearbySourcePreparer.MAX_CONTACTS) {
+            val candidate = if (number == 0) "$stem.vcf" else "$stem ($number).vcf"
+            number++
+            if (used.add(candidate.lowercase(java.util.Locale.ROOT))) {
+                suffix[key] = number
+                return candidate
+            }
+        }
+        error("Netinkamas siunčiamų elementų skaičius")
+    }
+}
+
 data class NearbyContact(
     val lookupKey: String,
     val displayName: String,
@@ -66,7 +94,8 @@ class NearbySourcePreparer internal constructor(
         const val MAX_DIRECTORIES = 16_000
         const val MAX_TOTAL_BYTES = 60L * 1_024L * 1_024L * 1_024L
         const val MAX_PATH_PAYLOAD_CHARS = 4_000_000
-        const val MAX_CONTACTS = 1_000
+        // Each chosen contact becomes one VCF. Paging the address book has no batch limit.
+        const val MAX_CONTACTS = MAX_FILES
         const val CONTACT_PAGE_ROWS = 240
         private const val MAX_DEPTH = 64
         private const val BUFFER_SIZE = 256 * 1_024
@@ -107,7 +136,7 @@ class NearbySourcePreparer internal constructor(
                         cleanupRoot = stage,
                     )
                 } catch (error: Throwable) {
-                    stage.deleteRecursively()
+                    safeDeleteStage(stage.path)
                     throw error
                 }
         }
@@ -217,7 +246,8 @@ class NearbySourcePreparer internal constructor(
                 val stage = newStage()
                 try {
                     var batchBytes = 0L
-                    val files = selected.mapIndexed { index, contact ->
+                val names = ContactExportNames()
+                val files = selected.mapIndexed { index, contact ->
                         coroutineContext.ensureActive()
                         require(
                             contact.lookupKey.isNotBlank() && contact.lookupKey.length <= 1_024 &&
@@ -226,16 +256,15 @@ class NearbySourcePreparer internal constructor(
                         val baseName = contact.displayName
                             .replace(Regex("[\\p{Cc}\\p{Cf}/\\\\]"), "_")
                             .trim()
-                            .take(180)
                             .ifBlank { "contact-${index + 1}" }
-                        val target = uniqueFile(stage, "$baseName.vcf")
+                    val target = File(stage, names.next(baseName))
                         val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_VCARD_URI, contact.lookupKey)
                         batchBytes = copyContentUri(uri, target, batchBytes)
                         target
                     }
                     validatedFiles(files, files.map(File::getName), emptyList(), stage)
                 } catch (failure: Throwable) {
-                    stage.deleteRecursively()
+                    safeDeleteStage(stage.path)
                     throw failure
                 }
             }
@@ -454,7 +483,7 @@ class NearbySourcePreparer internal constructor(
                         enqueue(child.entry.absolutePath, "${current.relative}/${child.entry.name}", current.depth + 1)
                     }
                 } else if (node.uri != null) {
-                    val uri = Uri.parse(node.uri)
+                    val uri = node.uri.toUri()
                     val size = contentLength(uri)
                     if (size == null) {
                         val file = uniqueFile(ownedStage(), node.entry.name)
@@ -573,11 +602,7 @@ class NearbySourcePreparer internal constructor(
         return parts.joinToString("/") { FileSystemRules.validateFileName(it).getOrThrow() }
     }
 
-    private fun newStage(): File = File(stagingRoot, UUID.randomUUID().toString()).apply {
-        require(parentFile?.let { it.isDirectory || it.mkdirs() } == true && mkdir()) {
-            "Laikinos siuntimo vietos sukurti nepavyko"
-        }
-    }
+    private fun newStage(): File = application.operationCopies.createStage(CopyArea.SEND)
 
     private fun safeDeleteStage(path: String) {
         if (!NearbyStagingCleanup.delete(stagingRoot, path)) {

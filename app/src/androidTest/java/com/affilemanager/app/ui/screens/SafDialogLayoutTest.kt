@@ -33,6 +33,31 @@ import java.io.File
 class SafDialogLayoutTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun tappingInsideKeepsTheDialogAndTappingItsBackdropDismissesOnce() {
+        var dismissals = 0
+        compose.setContent {
+            var open by remember { mutableStateOf(true) }
+            if (open) AfModalDialog(
+                title = "Folder",
+                icon = Icons.Rounded.Folder,
+                onDismissRequest = { dismissals++; open = false },
+                actions = {},
+            ) {
+                Text("Inside", Modifier.testTag("dialog_inside"))
+            }
+        }
+        compose.onNodeWithTag("dialog_inside").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(0, dismissals) }
+        // The narrow card has a horizontal margin even on a short, wide screen.
+        val view = compose.onNodeWithTag("dialog_inside").fetchSemanticsNode()
+        val y = view.boundsInRoot.center.y
+        compose.onNode(isDialog()).performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(1f, y))
+        }
+        compose.runOnIdle { assertEquals(1, dismissals) }
+        compose.onNodeWithTag("dialog_inside").assertDoesNotExist()
+    }
+
     @Test fun createUsesSharedHeaderAndKeyboardDoesNotHideActions() {
         val created = mutableListOf<String>()
         var dismissed = 0

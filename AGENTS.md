@@ -2,6 +2,16 @@
 
 Follow the applicable global instructions and `docs/RELEASING.md`.
 
+## Safe test tools
+
+- Do not install, bundle, or run Impacket, offensive security toolkits, or
+  tools flagged by antivirus for AF development or testing. For SMB tests use
+  ordinary file-sharing services with isolated test data or local test doubles.
+- If a tool is flagged or its safety is unclear, stop using it and report the
+  affected check. Never disable protection, add exclusions, or restore
+  quarantined files to make a test pass. Keep helper environments out of the
+  Android build inputs.
+
 ## Generated-file cleanup
 
 The owner requires cleanup after every successfully published and verified

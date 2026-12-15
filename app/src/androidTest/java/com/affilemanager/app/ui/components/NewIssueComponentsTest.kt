@@ -45,7 +45,7 @@ class NewIssueComponentsTest {
 
     private fun exercise(language: String, fontScale: Float) {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val root = File(context.cacheDir, "issue-components-${UUID.randomUUID()}").apply { check(mkdir()) }
+        val root = File(java.io.File(context.cacheDir, "shares").apply { mkdirs() }, "issue-components-${UUID.randomUUID()}").apply { check(mkdir()) }
         val source = root.resolve("long photo name that stays in the same selection.png")
         val bitmap = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
         source.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }

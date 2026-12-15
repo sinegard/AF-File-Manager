@@ -1,5 +1,7 @@
 package com.affilemanager.app.data
 
+import com.affilemanager.app.core.StorageSpace
+
 import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -10,6 +12,9 @@ import android.os.CancellationSignal
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import com.affilemanager.app.core.FileSystemRules
+import com.affilemanager.app.cleanup.CopyArea
+import com.affilemanager.app.cleanup.PrivateOperationCopies
+import com.affilemanager.app.cleanup.operationCopies
 import com.affilemanager.app.model.EntryKind
 import com.affilemanager.app.model.FileEntry
 import com.affilemanager.app.model.FileSearchResult
@@ -529,7 +534,7 @@ class FileCategoryRepository(
                     putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER,
                         if (grouped) "${MediaStore.Files.FileColumns.PARENT} ASC" else "${MediaStore.MediaColumns.DATA} ASC")
                     putInt(ContentResolver.QUERY_ARG_LIMIT, cap + 1)
-                    if (grouped) putString(ContentResolver.QUERY_ARG_SQL_GROUP_BY,
+                    if (grouped && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) putString(ContentResolver.QUERY_ARG_SQL_GROUP_BY,
                         "${MediaStore.MediaColumns.VOLUME_NAME}, ${MediaStore.Files.FileColumns.PARENT}")
                 }
                 val projection = arrayOf(MediaStore.MediaColumns.DATA)
@@ -665,10 +670,9 @@ class FileCategoryRepository(
             "Vienu metu galima išsaugoti iki ${InstalledAppBackupRules.MAX_SELECTED_APPS} programų"
         }
         operation.setTotals(selected.size, bytes = null)
-        val temporaryRoot = Files.createTempDirectory(applicationContext.cacheDir.toPath(), "installed-app-export-").toFile()
         var exported = 0
         var failed = 0
-        try {
+        applicationContext.operationCopies.withStage(CopyArea.APK_EXPORT) { temporaryRoot ->
             selected.forEach { entry ->
                 operation.checkpoint()
                 val appDirectory = Files.createTempDirectory(temporaryRoot.toPath(), "app-").toFile()
@@ -681,11 +685,11 @@ class FileCategoryRepository(
                 } catch (_: Exception) {
                     failed += 1
                 } finally {
-                    appDirectory.deleteRecursively()
+                    if (!PrivateOperationCopies.discardDirectStage(temporaryRoot, appDirectory)) {
+                        android.util.Log.w("AFScratch", "AF_SCRATCH_APK_DEFERRED")
+                    }
                 }
             }
-        } finally {
-            temporaryRoot.deleteRecursively()
         }
         if (failed > 0) operation.completeWithErrors(failed, "Išsaugota: $exported · nepavyko: $failed")
         else operation.note("Išsaugota programų: $exported")
@@ -762,7 +766,7 @@ class FileCategoryRepository(
         require(sources.all { it.isFile && it.canRead() }) { "Programos APK nepasiekiamas" }
         val totalBytes = sources.fold(0L) { total, source -> Math.addExact(total, source.length().coerceAtLeast(0L)) }
         require(totalBytes <= InstalledAppBackupRules.MAX_APP_BYTES) { "Programos atsarginė kopija per didelė" }
-        require(temporaryDirectory.usableSpace > totalBytes + 32L * 1024L * 1024L) { "Laikinai kopijai nepakanka vietos" }
+        require(StorageSpace.fits(StorageSpace.available(temporaryDirectory), totalBytes, 32L * 1024L * 1024L + 1)) { "Laikinai kopijai nepakanka vietos" }
         val output = File(
             temporaryDirectory,
             InstalledAppBackupRules.fileName(entry.name, packageName, entry.appVersionName, split = sources.size > 1),

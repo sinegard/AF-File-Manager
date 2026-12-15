@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AF File Manager</string>
-    <string name="language_title">اللغة</string>
-    <string name="language_description">لغة واجهة التطبيق، تتم تجديد النافذة بعد تغيير.</string>
-    <string name="language_english">الإنجليزية</string>
-    <string name="language_lithuanian">ليتوفيون</string>
     <string name="open_with_chooser_title">افتح “%1$s” مع</string>
     <string name="edit_with_chooser_title">تحرير “%1$s” مع</string>
     <string name="share_file_chooser_title">مشاركة الملف</string>

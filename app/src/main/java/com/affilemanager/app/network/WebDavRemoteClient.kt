@@ -82,9 +82,9 @@ class WebDavRemoteClient private constructor(
                 .build(),
             expected = setOf(207),
         ).use { response ->
-            val contentLength = response.body?.contentLength() ?: -1
+            val contentLength = response.body.contentLength()
             require(contentLength < 0 || contentLength <= MAX_XML_BYTES) { "WebDAV atsakymas per didelis" }
-            val stream = LimitedInputStream(requireNotNull(response.body).byteStream(), MAX_XML_BYTES)
+            val stream = LimitedInputStream(response.body.byteStream(), MAX_XML_BYTES)
             // A server may canonicalize its collection path. Do not show the collection itself
             // as a child when parsing a listing received after that redirect.
             val resolvedPath = "/" + response.request.url.pathSegments.joinToString("/")
@@ -104,9 +104,9 @@ class WebDavRemoteClient private constructor(
         val partial = stage.file
         try {
             execute(Request.Builder().url(url(normalized)).get().build(), expected = setOf(200)).use { response ->
-                val expected = response.body?.contentLength()?.takeIf { it >= 0 }
+                val expected = response.body.contentLength().takeIf { it >= 0 }
                 limit.checkExpected(expected)
-                requireNotNull(response.body).byteStream().use { input ->
+                response.body.byteStream().use { input ->
                     stage.outputStream().use { output ->
                         val buffer = ByteArray(BUFFER_SIZE)
                         while (true) {

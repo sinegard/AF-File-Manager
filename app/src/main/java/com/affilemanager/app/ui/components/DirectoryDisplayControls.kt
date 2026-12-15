@@ -279,9 +279,9 @@ fun DirectoryQuickSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
+    modifier: Modifier = Modifier,
     filterActive: Boolean = false,
     onOpenFilter: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
         value = query,

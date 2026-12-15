@@ -22,7 +22,7 @@ import java.util.UUID
 class EmbeddedAudioArtworkTest {
     @Test fun genuineOpusCoverUsesBoundedSharedLoaderAndNoCoverKeepsTheTypeIcon() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
-        val root = File(app.cacheDir, "opus-art-${UUID.randomUUID()}").apply { check(mkdir()) }
+        val root = File(java.io.File(app.cacheDir, "shares").apply { mkdirs() }, "opus-art-${UUID.randomUUID()}").apply { check(mkdir()) }
         val source = root.resolve("covered.opus")
         val noCover = root.resolve("plain.opus")
         try {
