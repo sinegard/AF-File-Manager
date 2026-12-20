@@ -51,13 +51,34 @@ internal class NearbySourceReader(
         }.firstOrNull()
     }
 
-    fun needsAuthorizedRead(path: String): Boolean = path.startsWith("content://") || documentUri(path) != null ||
-        (access.state.value.connected && (protectedPath(path) || !File(path).canRead()))
+    fun needsAuthorizedRead(path: String): Boolean = path.startsWith("content://") ||
+        NearbyAndroidSource.matches(path) || documentUri(path) != null ||
+        (access.state.value.connected && (path == "/" || !File(path).canRead()))
 
-    private fun protectedPath(path: String): Boolean = path == "/" ||
-        Regex("^/storage/[^/]+/(?:[0-9]+/)?Android/(data|obb)(/|$)").containsMatchIn(path)
+    private fun privilegedAndroidPath(path: String): Boolean =
+        access.state.value.connected && NearbyAndroidSource.isProtected(path) &&
+            privileged.roots.any { it.path == "/" || path == it.path || path.startsWith(it.path + "/") }
+
+    /** A filtered Android/data listing is not evidence that the whole folder is empty. */
+    suspend fun transferNode(path: String): Node {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && NearbyAndroidSource.restrictedRoot(path) &&
+            !privilegedAndroidPath(path)) {
+            val tree = documentUri(path)?.let { DocumentsContract.getTreeDocumentId(it).substringAfter(':') }
+            if (tree?.trimEnd('/') != "Android/${File(path).name}") {
+                error(if (File(path).name == "data") "Android/data prieigai reikia aktyvaus root arba Shizuku"
+                    else "Aplankas nepasiekiamas: Android/obb")
+            }
+        }
+        return node(path)
+    }
 
     suspend fun node(path: String): Node = withContext(Dispatchers.IO) {
+        // A broad removable-volume grant can hide protected content. Only use the
+        // active backend for paths explicitly within its existing allowed roots.
+        if (privilegedAndroidPath(path)) return@withContext protectedRead(path) {
+            val entry = privileged.readEntry(path)
+            Node(entry, privilegedPath = entry.absolutePath)
+        }
         documentUri(path)?.let { uri ->
             val file = DocumentFile.fromTreeUri(app, uri)
                 ?: throw IllegalArgumentException("Dokumentas nepasiekiamas")
@@ -67,7 +88,7 @@ internal class NearbySourceReader(
                 file.name?.startsWith('.') == true, true, file.canWrite()), uri = uri.toString())
         }
         require(!path.startsWith("content://")) { "Pasirinkta dokumentų vieta nepasiekiama" }
-        if (access.state.value.connected && (protectedPath(path) || !File(path).canRead())) {
+        if (access.state.value.connected && !NearbyAndroidSource.isProtected(path) && (path == "/" || !File(path).canRead())) {
             val entry = privileged.readEntry(path)
             return@withContext Node(entry, privilegedPath = entry.absolutePath)
         }
@@ -80,8 +101,10 @@ internal class NearbySourceReader(
     suspend fun children(node: Node, hidden: Boolean = true): List<Node> {
         val entries = when {
             node.uri != null -> saf.list(node.uri).getOrThrow().map { it.uri }
-            node.privilegedPath != null -> privileged.list(node.privilegedPath, true, SortMode.NAME, SortDirection.ASCENDING)
-                .getOrThrow().map { it.absolutePath }
+            node.privilegedPath != null -> protectedRead(node.privilegedPath) {
+                privileged.list(node.privilegedPath, true, SortMode.NAME, SortDirection.ASCENDING)
+                    .getOrThrow().map { it.absolutePath }
+            }
             else -> withContext(Dispatchers.IO) {
                 val children = ArrayList<String>()
                 var characters = 0L
@@ -116,6 +139,15 @@ internal class NearbySourceReader(
         runCatching { if (path.isEmpty()) roots() else children(node(path), hidden).map { it.entry } }
     }
 
+    private inline fun <T> protectedRead(path: String, block: () -> T): T = try {
+        block()
+    } catch (denied: SecurityException) {
+        if (!NearbyAndroidSource.isProtected(path)) throw denied
+        val reason = if (path.contains("/Android/data")) "Android/data šiuo privilegijuotu režimu nepasiekiamas"
+            else "Aplankas nepasiekiamas: Android/obb"
+        throw IllegalStateException(reason, denied)
+    }
+
     fun parent(path: String): String? {
         if (path.isEmpty()) return null
         if (!path.startsWith("content://")) return File(path).parent ?: ""
@@ -128,6 +160,15 @@ internal class NearbySourceReader(
         val parent = NearbyDocumentPathRules.parentDocumentId(doc, tree) ?: return ""
         return DocumentsContract.buildDocumentUriUsingTree(uri, parent).toString()
     }
+}
+
+internal object NearbyAndroidSource {
+    private val source = Regex("^/storage/[^/]+/(?:[0-9]+/)?Android(?:/(data|obb)(?:/.*)?)?/?$")
+    fun matches(path: String): Boolean = source.matches(path)
+    fun isProtected(path: String): Boolean = source.matchEntire(path)?.groups?.get(1) != null
+    fun restrictedRoot(path: String): Boolean = isProtected(path) &&
+        path.trimEnd('/').substringAfterLast('/') in setOf("data", "obb") &&
+        path.trimEnd('/').substringBeforeLast('/').endsWith("/Android")
 }
 
 internal object NearbyDocumentPathRules {

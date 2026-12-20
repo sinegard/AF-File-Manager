@@ -14,6 +14,22 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class NearbySourcePreparerTest {
+    @Test fun filteredAndroidDataIsNotAnEmptySuccessAndOurOwnFilesStillSend() = runBlocking<Unit> {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30 && android.os.Build.MODEL.contains("sdk", true))
+        val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
+        check(!app.graph.advancedAccess.state.value.connected)
+        val own = File(app.getExternalFilesDir(null), "af-test-${UUID.randomUUID()}.txt").apply { writeText("owned") }
+        try {
+            val data = own.parentFile!!.parentFile!!.parentFile!!
+            assertEquals("data", data.name)
+            val rejected = app.graph.nearbySources.prepareLocalPaths(listOf(data.path))
+            assertEquals("Android/data prieigai reikia aktyvaus root arba Shizuku", rejected.exceptionOrNull()?.message)
+            val prepared = app.graph.nearbySources.prepareLocalPaths(listOf(own.path)).getOrThrow()
+            assertEquals(listOf(own.path), prepared.paths)
+            assertEquals(listOf(5L), prepared.fileSizes)
+        } finally { check(own.delete()) }
+    }
+
     @Test fun aDisappearedSelectionDoesNotSilentlyTurnIntoAPartialBatch() = runBlocking<Unit> {
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
         val root = File(app.cacheDir, "missing-selection-${UUID.randomUUID()}").apply { check(mkdir()) }

@@ -20,6 +20,44 @@ class NearbySenderConsentFlowTest {
     @Test fun actualSenderAndReceiverWaitForTheOwnerThenTransferAnExactFile() = exercise(allow = true)
     @Test fun rejectingTheActualSenderEndsItsWaitWithoutUploadingOrStagingAnything() = exercise(allow = false)
 
+    @Test fun incorrectGroupCodeCanBeCorrectedWithoutRestartingTheMemberListener() = runBlocking<Unit> {
+        check(android.os.Build.MODEL.contains("sdk", true))
+        val root = File(app.cacheDir, "group-retry-${System.nanoTime()}").apply { check(mkdir()) }
+        val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+            .first { it is Inet4Address && it.isSiteLocalAddress }
+        try {
+            LanHttpServer(root, address, groupMode = true, requireSenderApproval = true).use { host ->
+                val session = host.start()
+                val organizer = NearbyPairing.create(session.address, session.port, session.code)
+                val invite = NearbyGroupInvite(organizer, "Owned group")
+                val wrong = organizer.copy(code = "wrong-local." + session.code.substringAfterLast('.'))
+                LanTransferController.start(app, root.path, phoneReceiver = true, groupMode = true,
+                    bindAddress = session.address, joinInvite = invite.copy(organizer = wrong))
+                withTimeout(20_000) {
+                    while (NearbyGroupController.state.value.status != NearbyGroupStatus.ERROR) delay(50)
+                }
+                assertTrue(host.pendingNearbySenders().isEmpty())
+                val lan = LanTransferController.state.value
+                val own = requireNotNull(NearbyGroupController.state.value.retryListener(lan, root.path))
+                NearbyGroupController.join(invite, own)
+                withTimeout(15_000) { while (host.pendingNearbySenders().isEmpty()) delay(50) }
+                assertEquals(NearbyGroupStatus.JOINING, NearbyGroupController.state.value.status)
+                assertTrue(host.decideNearbySender(host.pendingNearbySenders().single().id, true))
+                withTimeout(20_000) {
+                    while (NearbyGroupController.state.value.status == NearbyGroupStatus.JOINING) delay(50)
+                }
+                assertEquals(NearbyGroupStatus.JOINED, NearbyGroupController.state.value.status)
+                assertEquals(lan.receiveSessionId, LanTransferController.state.value.receiveSessionId)
+                assertEquals(2, NearbyGroupController.state.value.members.size)
+            }
+        } finally {
+            NearbyGroupController.leave()
+            LanTransferController.stop(app)
+            withTimeout(10_000) { while (LanTransferController.state.value.status == LanTransferStatus.RUNNING) delay(25) }
+            check(root.deleteRecursively())
+        }
+    }
+
     private fun exercise(allow: Boolean) = runBlocking<Unit> {
         check(android.os.Build.MODEL.contains("sdk", true))
         val fixture = File(app.cacheDir, "consent-flow-${System.nanoTime()}").apply { check(mkdir()) }

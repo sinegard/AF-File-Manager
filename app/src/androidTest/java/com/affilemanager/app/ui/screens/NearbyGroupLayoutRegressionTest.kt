@@ -48,13 +48,17 @@ class NearbyGroupLayoutRegressionTest {
             for (language in listOf("en", "lt", "de", "ar")) {
                 compose.runOnIdle { locale.value = language }
                 compose.onNodeWithTag("nearby_group_host").performScrollTo().assertIsDisplayed()
-                val network = compose.onNodeWithTag("nearby_group_host").fetchSemanticsNode().boundsInRoot
-                val direct = compose.onNodeWithTag("nearby_group_receive_wifi_direct").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                assertEquals(language, network.top, direct.top, 1f)
-                assertEquals(language, network.bottom, direct.bottom, 1f)
-                assertEquals(language, network.width, direct.width, 1f)
-                assertTrue(network.width >= 100f && network.height >= 48f)
-                compose.onNodeWithTag("nearby_group_pairing_input").performScrollTo().assertIsDisplayed()
+                // Large-text actions stack. Compare unclipped positions in the same frame,
+                // then scroll each action into the viewport independently.
+                val network = compose.onNodeWithTag("nearby_group_host").fetchSemanticsNode()
+                val directAction = compose.onNodeWithTag("nearby_group_receive_wifi_direct")
+                val direct = directAction.fetchSemanticsNode()
+                assertEquals(language, network.positionInRoot.x, direct.positionInRoot.x, 1f)
+                assertEquals(language, network.size.width, direct.size.width)
+                assertTrue(language, network.positionInRoot.y + network.size.height <= direct.positionInRoot.y)
+                assertTrue(language, network.size.width >= 100 && network.size.height >= 48 && direct.size.height >= 48)
+                directAction.performScrollTo().assertIsDisplayed().assertIsEnabled()
+                compose.onNodeWithTag("nearby_group_pairing_input").assertDoesNotExist()
                 val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 val snapshot = java.io.File(app.getExternalFilesDir("validation"), "issue240-group-$language.png")
                 instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->

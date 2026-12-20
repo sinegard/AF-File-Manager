@@ -2,6 +2,15 @@
 
 This file records the user-visible changes in AF File Manager releases.
 
+## [0.53.0] - 2026-12-20
+
+- If a file with the same name is already in your receiving folder, you can edit the suggested name, replace the existing file or skip it. The rest of the transfer can continue.
+- Fixed a problem that prevented some phones from starting an encrypted transfer when using certain regional date formats.
+- On Android 10 and newer, scan the temporary group's QR code to join over Wi-Fi Direct without waiting for nearby phones to appear. The receiving phone still asks you to approve the sender.
+- Group sharing now starts in the background service and can retry a failed connection without disconnecting everyone else.
+- Transfer history shows shared group pictures and photos people choose to share. Private photos stay on your phone.
+- AF explains when a selection exceeds the transfer limit or a protected Android folder can't be read. You can adjust the selection without starting over.
+
 ## [0.52.0] - 2026-12-15
 
 - Update AF on both phones before sending files. Direct transfers and group messages now use encrypted connections. Scan a new QR code to pair. The receiving phone still asks before accepting a sender.

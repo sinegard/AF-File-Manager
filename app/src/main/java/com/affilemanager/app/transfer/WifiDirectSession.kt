@@ -13,6 +13,8 @@ import android.net.NetworkInfo
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pManager
+import android.location.LocationManager
+import androidx.core.location.LocationManagerCompat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -55,6 +57,24 @@ object WifiDirectController {
     private var channel: WifiP2pManager.Channel? = null
     private var receiverRegistered = false
     private var role = Role.NONE
+    private var generation = 0L
+    private var ownsConnection = false
+    private var directLink: NearbyDirectLink? = null
+    private var refresh: Runnable? = null
+    private var deadline: Runnable? = null
+
+    internal fun hostLink(address: String): NearbyDirectLink? = directLink?.takeIf {
+        val state = mutableState.value
+        role == Role.HOST && ownsConnection && state.status == WifiDirectStatus.CONNECTED &&
+            state.isGroupOwner && state.groupOwnerAddress == address
+    }
+
+    internal fun connectedTo(link: NearbyDirectLink, host: String): Boolean {
+        val state = mutableState.value
+        return role == Role.CLIENT && state.status == WifiDirectStatus.CONNECTED &&
+            !state.isGroupOwner && state.groupOwnerAddress == host &&
+            (directLink == null || (directLink?.networkName == link.networkName && directLink?.passphrase == link.passphrase))
+    }
 
     private val receiver = object : BroadcastReceiver() {
         @Suppress("DEPRECATION")
@@ -67,7 +87,8 @@ object WifiDirectController {
                     ) == WifiP2pManager.WIFI_P2P_STATE_ENABLED
                     if (!enabled && role != Role.NONE) fail("Wi-Fi Direct yra išjungtas")
                 }
-                WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> requestPeers()
+                WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION ->
+                    if (mutableState.value.status == WifiDirectStatus.DISCOVERING) requestPeers()
                 WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
                     val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         intent.getParcelableExtra(WifiP2pManager.EXTRA_NETWORK_INFO, NetworkInfo::class.java)
@@ -75,7 +96,7 @@ object WifiDirectController {
                         @Suppress("DEPRECATION")
                         intent.getParcelableExtra(WifiP2pManager.EXTRA_NETWORK_INFO)
                     }
-                    if (info?.isConnected == true) requestConnectionInfo()
+                    if (info?.isConnected == true && ownsConnection) requestConnectionInfo()
                     else if (role != Role.NONE && mutableState.value.status == WifiDirectStatus.CONNECTED) {
                         fail("Wi-Fi Direct ryšys nutrūko")
                     }
@@ -97,15 +118,20 @@ object WifiDirectController {
     @SuppressLint("MissingPermission")
     fun createGroup(context: Context) = onMain {
         val app = context.applicationContext
-        require(hasPermission(app)) { "Wi-Fi Direct leidimas nesuteiktas" }
+        if (!begin(app, WifiDirectStatus.CREATING_GROUP)) return@onMain
         role = Role.HOST
-        mutableState.value = WifiDirectState(status = WifiDirectStatus.CREATING_GROUP)
         withManager(app) { wifi, activeChannel ->
-            removeExistingGroup(wifi, activeChannel) {
-                wifi.createGroup(activeChannel, actionListener(
-                    onSuccess = { requestConnectionInfo() },
+            whenFree(wifi, activeChannel) {
+                val listener = actionListener(
+                    onSuccess = { ownsConnection = true; requestConnectionInfo() },
                     fallback = "Wi-Fi Direct grupės sukurti nepavyko",
-                ))
+                )
+                if (Build.VERSION.SDK_INT >= 29) {
+                    // AF generates fresh group credentials. Never read or reuse saved network credentials.
+                    val link = NearbyDirectLink.fresh()
+                    directLink = link
+                    wifi.createGroup(activeChannel, link.config(), listener)
+                } else wifi.createGroup(activeChannel, listener)
             }
         }
     }
@@ -113,13 +139,13 @@ object WifiDirectController {
     @SuppressLint("MissingPermission")
     fun discover(context: Context) = onMain {
         val app = context.applicationContext
-        require(hasPermission(app)) { "Wi-Fi Direct leidimas nesuteiktas" }
+        if (!begin(app, WifiDirectStatus.DISCOVERING)) return@onMain
         role = Role.CLIENT
-        mutableState.value = WifiDirectState(status = WifiDirectStatus.DISCOVERING)
+        if (!locationEnabled(app)) return@onMain fail(LOCATION_REQUIRED)
         withManager(app) { wifi, activeChannel ->
-            removeExistingGroup(wifi, activeChannel) {
+            whenFree(wifi, activeChannel) {
                 wifi.discoverPeers(activeChannel, actionListener(
-                    onSuccess = { requestPeers() },
+                    onSuccess = { scheduleRefresh(); requestPeers() },
                     fallback = "Wi-Fi Direct įrenginių paieška nepavyko",
                 ))
             }
@@ -129,13 +155,8 @@ object WifiDirectController {
     @SuppressLint("MissingPermission")
     fun connect(context: Context, peer: WifiDirectPeer) = onMain {
         val app = context.applicationContext
-        require(hasPermission(app)) { "Wi-Fi Direct leidimas nesuteiktas" }
-        require(peer.address.isNotBlank()) { "Wi-Fi Direct įrenginys nepasiekiamas" }
+        if (peer.address.isBlank() || !begin(app, WifiDirectStatus.CONNECTING)) return@onMain
         role = Role.CLIENT
-        mutableState.value = mutableState.value.copy(
-            status = WifiDirectStatus.CONNECTING,
-            message = null,
-        )
         withManager(app) { wifi, activeChannel ->
             val config = WifiP2pConfig().apply {
                 deviceAddress = peer.address
@@ -143,25 +164,94 @@ object WifiDirectController {
                 groupOwnerIntent = 0
             }
             wifi.connect(activeChannel, config, actionListener(
-                onSuccess = {},
+                onSuccess = { ownsConnection = true; requestConnectionInfo() },
                 fallback = "Prisijungti per Wi-Fi Direct nepavyko",
             ))
         }
     }
 
+    @androidx.annotation.RequiresApi(29)
+    private fun NearbyDirectLink.config(): WifiP2pConfig = WifiP2pConfig.Builder()
+        .setNetworkName(networkName).setPassphrase(passphrase).enablePersistentMode(false).build()
+
+    @SuppressLint("MissingPermission")
+    internal fun connectFromQr(context: Context, link: NearbyDirectLink) = onMain {
+        val app = context.applicationContext
+        if (!begin(app, WifiDirectStatus.CONNECTING)) return@onMain
+        if (Build.VERSION.SDK_INT < 29) return@onMain fail("Prisijungti per Wi-Fi Direct nepavyko")
+        role = Role.CLIENT
+        directLink = link
+        withManager(app) { wifi, activeChannel ->
+            whenFree(wifi, activeChannel) {
+                wifi.connect(activeChannel, link.config(), actionListener(
+                    onSuccess = { ownsConnection = true; requestConnectionInfo() },
+                    fallback = "Prisijungti per Wi-Fi Direct nepavyko",
+                ))
+            }
+        }
+    }
+
+    private fun begin(app: Context, status: WifiDirectStatus): Boolean {
+        if (ownsConnection || mutableState.value.status in setOf(WifiDirectStatus.CREATING_GROUP, WifiDirectStatus.CONNECTING)) return false
+        generation++
+        clearTimers()
+        directLink = null
+        mutableState.value = WifiDirectState(status = status)
+        if (!hasPermission(app)) {
+            fail("Wi-Fi Direct leidimas nesuteiktas")
+            return false
+        }
+        val epoch = generation
+        deadline = Runnable {
+            if (generation == epoch && mutableState.value.status == status) {
+                if (status == WifiDirectStatus.DISCOVERING && mutableState.value.peers.isNotEmpty()) {
+                    clearTimers()
+                    return@Runnable
+                }
+                fail(if (status == WifiDirectStatus.DISCOVERING) "Wi-Fi Direct įrenginių paieška nepavyko"
+                     else "Prisijungti per Wi-Fi Direct nepavyko")
+            }
+        }.also { mainHandler.postDelayed(it, 45_000L) }
+        return true
+    }
+
+    private fun clearTimers() {
+        refresh?.let(mainHandler::removeCallbacks)
+        deadline?.let(mainHandler::removeCallbacks)
+        refresh = null
+        deadline = null
+    }
+
+    private fun scheduleRefresh() {
+        val epoch = generation
+        refresh = Runnable {
+            if (generation == epoch && mutableState.value.status == WifiDirectStatus.DISCOVERING) {
+                scheduleRefresh()
+                requestPeers()
+            }
+        }.also { mainHandler.postDelayed(it, 3_000L) }
+    }
+
+    private fun locationEnabled(context: Context): Boolean =
+        context.getSystemService(LocationManager::class.java)?.let(LocationManagerCompat::isLocationEnabled) != false
+
     fun stop(context: Context) = onMain {
         val app = context.applicationContext
+        generation++
+        clearTimers()
+        val owned = ownsConnection
+        val previous = mutableState.value.status
+        ownsConnection = false
+        directLink = null
         role = Role.NONE
         val wifi = manager
         val activeChannel = channel
         mutableState.value = WifiDirectState()
         if (wifi != null && activeChannel != null && hasPermission(app)) {
             runCatching {
-                @SuppressLint("MissingPermission")
-                wifi.removeGroup(activeChannel, object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() = Unit
-                    override fun onFailure(reason: Int) = Unit
-                })
+                if (previous == WifiDirectStatus.DISCOVERING) wifi.stopPeerDiscovery(activeChannel, null)
+                if (owned && previous == WifiDirectStatus.CONNECTING) wifi.cancelConnect(activeChannel, null)
+                if (owned) wifi.removeGroup(activeChannel, null)
             }
         }
         unregister()
@@ -173,7 +263,10 @@ object WifiDirectController {
         val activeChannel = channel ?: return
         val context = applicationContext ?: return
         if (!hasPermission(context)) return fail("Wi-Fi Direct leidimas nesuteiktas")
-        wifi.requestPeers(activeChannel) { list ->
+        if (!locationEnabled(context)) return fail(LOCATION_REQUIRED)
+        val epoch = generation
+        val callback = WifiP2pManager.PeerListListener peersResult@{ list ->
+            if (generation != epoch || mutableState.value.status != WifiDirectStatus.DISCOVERING) return@peersResult
             val peers = list.deviceList.asSequence()
                 .filter { it.status != WifiP2pDevice.UNAVAILABLE }
                 .map { device ->
@@ -189,6 +282,13 @@ object WifiDirectController {
                 .toList()
             mutableState.value = mutableState.value.copy(peers = peers, message = null)
         }
+        try {
+            wifi.requestPeers(activeChannel, callback)
+        } catch (_: SecurityException) {
+            fail("Wi-Fi Direct leidimas nesuteiktas")
+        } catch (_: RuntimeException) {
+            fail("Wi-Fi Direct įrenginių paieška nepavyko")
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -197,31 +297,55 @@ object WifiDirectController {
         val activeChannel = channel ?: return
         val context = applicationContext ?: return
         if (!hasPermission(context)) return fail("Wi-Fi Direct leidimas nesuteiktas")
-        wifi.requestConnectionInfo(activeChannel) { info ->
+        val epoch = generation
+        val callback = WifiP2pManager.ConnectionInfoListener infoResult@{ info ->
+            if (generation != epoch || !ownsConnection) return@infoResult
             val address = info.groupOwnerAddress?.hostAddress
-            if (info.groupFormed && !address.isNullOrBlank()) {
-                mutableState.value = mutableState.value.copy(
-                    status = WifiDirectStatus.CONNECTED,
-                    groupOwnerAddress = address,
-                    isGroupOwner = info.isGroupOwner,
-                    message = null,
-                )
+            if (!info.groupFormed || address.isNullOrBlank()) {
+                if (mutableState.value.status != WifiDirectStatus.CONNECTED && refresh == null) {
+                    refresh = Runnable {
+                        refresh = null
+                        if (generation == epoch && ownsConnection) requestConnectionInfo()
+                    }.also { mainHandler.postDelayed(it, 750L) }
+                }
+                return@infoResult
             }
+            if (info.isGroupOwner != (role == Role.HOST) || !NearbyPairing.isPrivateIpv4(address)) {
+                return@infoResult fail("Prisijungti per Wi-Fi Direct nepavyko")
+            }
+            clearTimers()
+            mutableState.value = WifiDirectState(
+                status = WifiDirectStatus.CONNECTED,
+                groupOwnerAddress = address,
+                isGroupOwner = info.isGroupOwner,
+            )
+        }
+        try {
+            wifi.requestConnectionInfo(activeChannel, callback)
+        } catch (_: SecurityException) {
+            fail("Wi-Fi Direct leidimas nesuteiktas")
+        } catch (_: RuntimeException) {
+            fail("Wi-Fi Direct ryšys nutrūko")
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun removeExistingGroup(
+    private fun whenFree(
         wifi: WifiP2pManager,
         activeChannel: WifiP2pManager.Channel,
         after: () -> Unit,
     ) {
+        val epoch = generation
         wifi.requestGroupInfo(activeChannel) { group ->
-            if (group == null) after()
-            else wifi.removeGroup(activeChannel, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() = after()
-                override fun onFailure(reason: Int) = after()
-            })
+            if (generation != epoch || channel !== activeChannel) return@requestGroupInfo
+            if (group != null) return@requestGroupInfo fail("Wi-Fi Direct šiuo metu užimtas")
+            try {
+                after()
+            } catch (_: SecurityException) {
+                fail("Wi-Fi Direct leidimas nesuteiktas")
+            } catch (_: RuntimeException) {
+                fail("Prisijungti per Wi-Fi Direct nepavyko")
+            }
         }
     }
 
@@ -233,11 +357,24 @@ object WifiDirectController {
             ?: return fail("Šis telefonas nepalaiko Wi-Fi Direct")
         applicationContext = context
         manager = wifi
-        val activeChannel = channel ?: wifi.initialize(context, Looper.getMainLooper()) {
-            if (role != Role.NONE) fail("Wi-Fi Direct ryšys nutrūko")
-        }.also { channel = it }
-        register(context)
-        action(wifi, activeChannel)
+        try {
+            val activeChannel = channel ?: run {
+                val token = Any()
+                channelToken = token
+                wifi.initialize(context, Looper.getMainLooper()) {
+                    if (channelToken === token && role != Role.NONE) {
+                        channel = null
+                        fail("Wi-Fi Direct ryšys nutrūko")
+                    }
+                }?.also { channel = it } ?: return fail("Šis telefonas nepalaiko Wi-Fi Direct")
+            }
+            register(context)
+            action(wifi, activeChannel)
+        } catch (_: SecurityException) {
+            fail("Wi-Fi Direct leidimas nesuteiktas")
+        } catch (_: RuntimeException) {
+            fail("Prisijungti per Wi-Fi Direct nepavyko")
+        }
     }
 
     private fun register(context: Context) {
@@ -257,17 +394,22 @@ object WifiDirectController {
         receiverRegistered = false
         applicationContext = null
         manager = null
+        channelToken = null
+        if (Build.VERSION.SDK_INT >= 27) runCatching { channel?.close() }
         channel = null
     }
 
-    private fun actionListener(onSuccess: () -> Unit, fallback: String) =
+    private var channelToken: Any? = null
+
+    private fun actionListener(onSuccess: () -> Unit, fallback: String, epoch: Long = generation) =
         object : WifiP2pManager.ActionListener {
-            override fun onSuccess() = onSuccess.invoke()
-            override fun onFailure(reason: Int) = fail(failureMessage(reason, fallback))
+            override fun onSuccess() { if (epoch == generation) onSuccess.invoke() }
+            override fun onFailure(reason: Int) { if (epoch == generation) fail(failureMessage(reason, fallback)) }
         }
 
     private fun fail(message: String) {
-        mutableState.value = mutableState.value.copy(status = WifiDirectStatus.ERROR, message = message)
+        applicationContext?.let(::stop) ?: run { generation++; clearTimers(); directLink = null; role = Role.NONE }
+        mutableState.value = WifiDirectState(status = WifiDirectStatus.ERROR, message = message)
     }
 
     private fun failureMessage(reason: Int, fallback: String): String = when (reason) {
@@ -280,5 +422,6 @@ object WifiDirectController {
         if (Looper.myLooper() == Looper.getMainLooper()) action() else mainHandler.post(action)
     }
 
+    internal const val LOCATION_REQUIRED = "Įjunkite vietovės nustatymą, kad būtų galima rasti Wi-Fi Direct įrenginius."
     private const val MAX_VISIBLE_PEERS = 64
 }

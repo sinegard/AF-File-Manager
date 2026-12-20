@@ -8,12 +8,60 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.net.InetAddress
 import java.net.Socket
+import java.util.Locale
 import javax.net.ssl.SSLException
 
 class NearbyTlsTest {
     @get:Rule val temporary = TemporaryFolder()
     private val address = InetAddress.getByName("127.0.0.1")
     private val base = OkHttpClient()
+
+    @Test fun allAfLanguagesUseGregorianDatesIncludingTheGeneralizedTimeBoundary() {
+        val original = Locale.getDefault(Locale.Category.FORMAT)
+        val now = java.time.Instant.parse("2049-12-17T12:34:56Z").toEpochMilli()
+        try {
+            for (tag in com.affilemanager.app.ui.localization.AppLanguageManager.SUPPORTED_LANGUAGE_TAGS) {
+                Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag(tag))
+                val leaf = nearbySessionCertificate("192.168.10.20", now).certificate
+                assertEquals(tag, now - 86_400_000, leaf.notBefore.time)
+                assertEquals(tag, now + 30L * 86_400_000, leaf.notAfter.time)
+            }
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, original)
+        }
+    }
+
+    @Test fun nonLatinDigitsDoNotChangeCertificateValidityOrTheProcessLocale() {
+        val original = Locale.getDefault()
+        val format = Locale.getDefault(Locale.Category.FORMAT)
+        val display = Locale.getDefault(Locale.Category.DISPLAY)
+        try {
+            for (tag in listOf("ar-EG", "fa-IR", "bn-BD", "en-US-u-nu-arab", "th-TH-u-ca-buddhist", "lt-LT", "en-US")) {
+                val locale = Locale.forLanguageTag(tag)
+                Locale.setDefault(locale)
+                val leaf = nearbySessionCertificate("127.0.0.1").certificate
+                leaf.verify(leaf.publicKey)
+                leaf.checkValidity()
+                assertEquals(31L * 86_400_000, leaf.notAfter.time - leaf.notBefore.time)
+                assertEquals("EC", leaf.publicKey.algorithm)
+                assertTrue(leaf.subjectAlternativeNames.any { row -> row[0] == 7 && row[1] == "127.0.0.1" })
+                LanHttpServer(temporary.newFolder(), address, requireSenderApproval = true).use { server ->
+                    val session = server.start()
+                    val request = Request.Builder().url(session.url).build()
+                    NearbyTls.client(base, session.code).newCall(request).execute().use {
+                        assertEquals(tag, 401, it.code)
+                        assertNotNull(it.handshake)
+                    }
+                    assertEquals(locale, Locale.getDefault())
+                    assertEquals(locale, Locale.getDefault(Locale.Category.FORMAT))
+                }
+            }
+        } finally {
+            Locale.setDefault(original)
+            Locale.setDefault(Locale.Category.FORMAT, format)
+            Locale.setDefault(Locale.Category.DISPLAY, display)
+        }
+    }
 
     @Test fun onlyCanonicalSha256PinsAreAccepted() {
         val encoder = java.util.Base64.getUrlEncoder().withoutPadding()

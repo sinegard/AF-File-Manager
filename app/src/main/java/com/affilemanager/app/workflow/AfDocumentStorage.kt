@@ -120,6 +120,10 @@ internal class AfDocumentStorage(private val context: Context) {
 
     suspend fun stat(location: AfLocationRef): AfNodeSnapshot? = resolve(location)?.snapshot(location)
 
+    /** A receiver may have waited for a decision since it last listed the folder. */
+    suspend fun freshStat(location: AfLocationRef): AfNodeSnapshot? =
+        resolve(location, write = true, fresh = true)?.snapshot(location)
+
     /** Keeps all URI resolution behind the existing persisted-grant and path checks. */
     suspend fun uriFor(location: AfLocationRef, write: Boolean = false): Uri =
         resolve(location, write = write, fresh = true)?.uri ?: error("Document file is unavailable")

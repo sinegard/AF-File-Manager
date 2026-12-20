@@ -395,7 +395,7 @@ class NearbySourcePreparer internal constructor(
     suspend fun prepareLocalPaths(paths: Collection<String>): Result<PreparedNearbyTransfer> = prepareResult {
             if (reader != null && paths.any(reader::needsAuthorizedRead)) {
                 require(paths.size <= MAX_FILES) { "Vienu kartu galima pasirinkti iki $MAX_FILES pradinių elementų" }
-                return@prepareResult prepareAuthorizedEntries(paths.distinct().map { reader.node(it).entry })
+                return@prepareResult prepareAuthorizedEntries(paths.distinct().map { reader.transferNode(it).entry })
             }
             val selected = paths.asSequence()
                 // Keep the selected filesystem node unresolved until the symbolic-link check.
@@ -472,7 +472,7 @@ class NearbySourcePreparer internal constructor(
                 val current = pending.removeLast()
                 pendingChars -= current.path.length + current.relative.length
                 require(current.depth <= MAX_DEPTH) { "Siunčiamo aplanko gylio riba viršyta" }
-                val node = sourceReader.node(current.path)
+                val node = sourceReader.transferNode(current.path)
                 if (!seen.add(node.entry.absolutePath)) continue
                 if (node.entry.isDirectory) {
                     require(directories.size < MAX_DIRECTORIES) { "Siunčiamame rinkinyje per daug aplankų" }

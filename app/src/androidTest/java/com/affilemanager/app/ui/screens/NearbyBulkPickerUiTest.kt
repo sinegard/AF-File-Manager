@@ -37,7 +37,7 @@ class NearbyBulkPickerUiTest {
         val choice = mutableStateOf(0)
         val language = mutableStateOf("en")
         var submitted: List<String>? = null
-        val count = if (nearby) 30_000 else RemoteCopyEngine.MAX_SELECTED_ROOTS + 1
+        val count = if (nearby) 30_000 else RemoteCopyEngine.MAX_SELECTED_ROOTS
         val files = List(count) { index -> FileEntry("/fixture/f$index.txt", "f$index.txt", EntryKind.DOCUMENT, 0, 0, false, true, true) }
         val folders = List(8_000) { index -> FileEntry("/fixture/d$index", "d$index", EntryKind.DIRECTORY, 0, 0, false, true, true) }
         compose.setContent {
@@ -47,7 +47,11 @@ class NearbyBulkPickerUiTest {
                 LocalDensity provides Density(density.density, 1.5f),
                 LocalLayoutDirection provides if (language.value == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 MaterialTheme { key(choice.value) {
-                    val entries = if (choice.value == 0) files else folders
+                    val entries = when (choice.value) {
+                        0 -> files
+                        1 -> folders
+                        else -> files + folders.first()
+                    }
                     LocalUploadDialog(initialDirectoryPath = "/fixture/${choice.value}", remotePath = "", initialEntries = entries,
                         initiallySelected = entries.mapTo(linkedSetOf(), FileEntry::absolutePath),
                         loadDirectory = { Result.success(entries) }, onDismiss = {}, onCopy = { submitted = it },
@@ -73,5 +77,10 @@ class NearbyBulkPickerUiTest {
                 compose.runOnIdle { assertEquals(expected, requireNotNull(submitted).distinct().size) }
             }
         }
+        // A selection one over the limit must never confirm a silently shortened list.
+        compose.runOnIdle { choice.value = 2; submitted = null }
+        compose.onNodeWithTag("local_upload_selection_limit").assertIsDisplayed()
+        compose.onNodeWithTag("local_upload_confirm").assertIsNotEnabled()
+        compose.runOnIdle { assertNull(submitted) }
     }
 }

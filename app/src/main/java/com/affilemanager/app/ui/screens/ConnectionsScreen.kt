@@ -1536,8 +1536,11 @@ internal fun LocalUploadDialog(
     var loading by remember(initialDirectoryPath, remotePath) { mutableStateOf(false) }
     var error by remember(initialDirectoryPath, remotePath) { mutableStateOf<String?>(null) }
     var refreshToken by remember(initialDirectoryPath, remotePath) { mutableIntStateOf(0) }
-    var selected: Set<String> by remember(initialDirectoryPath, remotePath) {
-        mutableStateOf(initiallySelected.take(maxSelection).toCollection(linkedSetOf()))
+    var overLimit by remember(initialDirectoryPath, remotePath, maxSelection) {
+        mutableStateOf(initiallySelected.size > maxSelection)
+    }
+    var selected: Set<String> by remember(initialDirectoryPath, remotePath, maxSelection) {
+        mutableStateOf(if (overLimit) emptySet() else initiallySelected.toSet())
     }
 
     LaunchedEffect(currentPath, refreshToken, includeHidden, category, categoryRoot, categoryOffset) {
@@ -1570,6 +1573,7 @@ internal fun LocalUploadDialog(
     }
 
     fun toggle(path: String) {
+        overLimit = false
         selected = if (path in selected) {
             selected - path
         } else if (!allowMultiple) {
@@ -1577,6 +1581,7 @@ internal fun LocalUploadDialog(
         } else if (selected.size < maxSelection) {
             selected + path
         } else {
+            overLimit = true
             selected
         }
     }
@@ -1607,7 +1612,7 @@ internal fun LocalUploadDialog(
     val parentPath = if (category != null) null else parentDirectory(currentPath)
     val visiblePaths = remember(displayedEntries, filesOnly, maxSelection) {
         displayedEntries.asSequence().filter { !filesOnly || !it.isDirectory }
-            .take(maxSelection).map(FileEntry::absolutePath).toList()
+            .map(FileEntry::absolutePath).distinct().take(maxSelection + 1).toList()
     }
     val allSelected = visiblePaths.isNotEmpty() && visiblePaths.all(selected::contains)
 
@@ -1690,16 +1695,21 @@ internal fun LocalUploadDialog(
             if (selected.isNotEmpty()) SelectionActionBar(
                 count = selected.size,
                 allSelected = allSelected,
-                onClose = { selected = emptySet() },
+                onClose = { selected = emptySet(); overLimit = false },
                 onToggleSelectAll = {
+                    overLimit = false
                     selected = if (allSelected) selected - visiblePaths.toSet() else {
-                        val available = maxSelection - selected.size
                         if (!allowMultiple) visiblePaths.take(1).toSet()
-                        else selected + visiblePaths.filterNot(selected::contains).take(available)
+                        else if (visiblePaths.count { it !in selected } > maxSelection - selected.size) {
+                            overLimit = true
+                            selected
+                        } else selected + visiblePaths
                     }
                 },
                 modifier = Modifier.testTag("local_upload_selection_bar"),
             )
+            if (overLimit) LText("Vienu metu galima pasirinkti iki $maxSelection failų ar aplankų",
+                color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("local_upload_selection_limit"))
             message?.let { LText(it, color = MaterialTheme.colorScheme.error) }
             AfPullToRefresh(
                 isRefreshing = loading,

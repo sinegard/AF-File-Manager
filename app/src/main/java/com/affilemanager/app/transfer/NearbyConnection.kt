@@ -8,6 +8,7 @@ internal class NearbyConnection(private val now: () -> Long = System::currentTim
     private var cookie: String? = null
     private var expiresAt = 0L
     private var queuedMetadata = false
+    private var profileSupported = false
     private var concurrentUploads = 1
     private var capacity = NearbyTransferCapacity()
     private data class GroupSession(val cookie: String, val expires: Long, val supportsQueue: Boolean, val concurrentUploads: Int = 1,
@@ -53,7 +54,14 @@ internal class NearbyConnection(private val now: () -> Long = System::currentTim
         expire()
         return groupSessions[pairing]?.cookie ?: cookie.takeIf { peer == pairing }
     }
-    @Synchronized fun remember(pairing: NearbyPairing, sessionCookie: String? = null, expires: Long = now() + 15 * 60_000L) {
+    @Synchronized fun supportsProfile(pairing: NearbyPairing, sessionCookie: String): Boolean {
+        expire()
+        return profileSupported && peer == pairing && cookie == sessionCookie && groupPeers.isEmpty()
+    }
+
+    @Synchronized fun remember(pairing: NearbyPairing, sessionCookie: String? = null, expires: Long = now() + 15 * 60_000L,
+        supportsProfile: Boolean = false) {
+        if (pairing != peer || sessionCookie != null) profileSupported = supportsProfile && sessionCookie != null
         if (pairing !in groupPeers) { groupPeers = emptySet(); groupSessions.clear() }
         if (pairing != peer) { cookie = null; queuedMetadata = false; concurrentUploads = 1; capacity = NearbyTransferCapacity() }
         peer = pairing

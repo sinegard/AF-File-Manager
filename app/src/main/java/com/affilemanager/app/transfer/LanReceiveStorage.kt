@@ -28,7 +28,7 @@ sealed interface LanReceiveDirectory {
 interface LanDocumentUpload : AutoCloseable {
     val output: OutputStream
     fun sync()
-    fun commit(expectedSize: Long, checkpoint: () -> Unit): LanPublishedDocument
+    fun commit(expectedSize: Long, request: NearbySaveRequest? = null, checkpoint: () -> Unit): LanPublishedDocument
 }
 
 data class LanPublishedDocument(val uri: String, val name: String, val modifiedAtMillis: Long)

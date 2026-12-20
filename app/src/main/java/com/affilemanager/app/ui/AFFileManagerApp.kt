@@ -624,6 +624,7 @@ fun AFFileManagerApp(
         )
     }
 
+    com.affilemanager.app.ui.screens.NearbyFileConflictDialog(sharingState, unlocked)
     com.affilemanager.app.ui.screens.NearbySenderApprovalDialog(sharingState, unlocked) { sessionId, id, allow ->
         LanTransferController.decideSender(context, sessionId, id, allow)
     }

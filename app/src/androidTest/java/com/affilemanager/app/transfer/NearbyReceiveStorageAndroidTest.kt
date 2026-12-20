@@ -20,6 +20,67 @@ class NearbyReceiveStorageAndroidTest {
     private val app get() = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
     private val client = OkHttpClient.Builder().followRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
 
+    @Test fun phoneReceiverCanSkipRenameAndReplaceInTheSameBatch() = runBlocking<Unit> {
+        owned()
+        val fixture = File(app.cacheDir, "nearby-choices-${System.nanoTime()}").apply { check(mkdir()) }
+        val sender = fixture.resolve("sender").apply { check(mkdir()) }
+        val destination = fixture.resolve("destination").apply { check(mkdir()) }
+        val inputs = listOf("a-skip.txt", "b-rename.txt", "c-replace.txt", "d-normal.txt").map {
+            sender.resolve(it).apply { writeText("incoming $it") }
+        }
+        inputs.take(3).forEach { destination.resolve(it.name).writeText("original") }
+        try {
+            val receiver = startReceiver(destination.path, listOf(fixture.path))
+            val queue = requireNotNull(receiver.fileConflicts)
+            val parsed = java.net.URI(receiver.url!!)
+            val prepared = app.graph.nearbySources.prepareLocalPaths(inputs.map { it.path }).getOrThrow()
+            NearbyTransferController.connection.clear()
+            NearbyTransferController.clearFinished()
+            NearbyTransferController.start(app, NearbyPairing.create(parsed.host, parsed.port, receiver.code!!), prepared)
+            withTimeout(15_000) { while (LanTransferController.state.value.pendingSenders.isEmpty()) delay(25) }
+            approveOwnedRequest()
+            withTimeout(30_000) {
+                for ((index, choice) in listOf(NearbyFileChoice.Skip,
+                    NearbyFileChoice.Rename("naujas.txt"), NearbyFileChoice.Overwrite).withIndex()) {
+                    while (queue.current.value?.name != inputs[index].name) delay(25)
+                    val prompt = requireNotNull(queue.current.value)
+                    assertTrue(prompt.canReplace)
+                    assertEquals("original", destination.resolve(prompt.name).readText())
+                    val manager = app.getSystemService(android.app.NotificationManager::class.java)
+                    if (index == 0 && manager.areNotificationsEnabled()) {
+                        withTimeout(5_000) {
+                            while (manager.activeNotifications.none { notice ->
+                                val text = notice.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+                                notice.notification.channelId == "lan_transfer" && !text.isNullOrBlank() &&
+                                    text != receiver.url && !text.contains(prompt.name) && !text.contains(destination.path)
+                            }) delay(50)
+                        }
+                    }
+                    assertTrue(prompt.decide(choice))
+                }
+                while (NearbyTransferController.state.value.status in setOf(NearbyTransferStatus.STARTING, NearbyTransferStatus.RUNNING)) delay(25)
+            }
+            val completed = NearbyTransferController.state.value
+            assertEquals(completed.message, NearbyTransferStatus.COMPLETED, completed.status)
+            assertEquals(3, completed.completedFiles)
+            assertEquals(TransferFileStatus.CANCELLED, completed.files.first().status)
+            assertEquals("original", destination.resolve(inputs[0].name).readText())
+            assertEquals("original", destination.resolve(inputs[1].name).readText())
+            assertEquals("incoming b-rename.txt", destination.resolve("naujas.txt").readText())
+            assertEquals("incoming c-replace.txt", destination.resolve(inputs[2].name).readText())
+            assertEquals("incoming d-normal.txt", destination.resolve(inputs[3].name).readText())
+            assertEquals(5, destination.list()!!.size)
+            assertEquals("naujas.txt", LanTransferController.state.value.incomingUpload!!.files[1].savedName)
+            assertNull(queue.current.value)
+            inputs.forEach { assertEquals("incoming ${it.name}", it.readText()) }
+        } finally {
+            NearbyTransferController.cancel(app)
+            NearbyTransferController.connection.clear()
+            stopReceiver()
+            check(fixture.deleteRecursively())
+        }
+    }
+
     @Test fun localFolderChangesKeepTheInFlightFileAndTheSameAuthenticatedSession() = runBlocking<Unit> {
         owned()
         val fixture = File(app.cacheDir, "receive-switch-${System.nanoTime()}").apply { check(mkdir()) }
@@ -173,9 +234,19 @@ class NearbyReceiveStorageAndroidTest {
             assertEquals(second, LanTransferController.state.value.rootPath)
             continueBody.countDown()
             assertEquals(201, sending.get(20, TimeUnit.SECONDS))
-            NearbyTls.client(client, receiver.code!!).newCall(Request.Builder().url(receiver.url + "upload?name=next.txt").header("Cookie", cookie)
-                .post("next payload".toRequestBody()).build()).execute().use { assertEquals(it.body.string(), 201, it.code) }
-            NearbyTls.client(client, receiver.code).newCall(Request.Builder().url(receiver.url + "list").header("Cookie", cookie).get().build()).execute().use {
+            val next = executor.submit<Int> {
+                NearbyTls.client(client, receiver.code!!).newCall(Request.Builder().url(receiver.url + "upload?name=next.txt").header("Cookie", cookie)
+                    .post("next payload".toRequestBody()).build()).execute().use { it.code }
+            }
+            if (second.startsWith("content:")) {
+                val prompts = requireNotNull(receiver.fileConflicts)
+                withTimeout(10_000) { while (prompts.current.value == null) delay(25) }
+                val prompt = requireNotNull(prompts.current.value)
+                assertEquals("next (1).txt", prompt.suggestedName)
+                assertTrue(prompt.decide(NearbyFileChoice.Rename(prompt.suggestedName)))
+            }
+            assertEquals(201, next.get(20, TimeUnit.SECONDS))
+            NearbyTls.client(client, receiver.code!!).newCall(Request.Builder().url(receiver.url + "list").header("Cookie", cookie).get().build()).execute().use {
                 assertEquals(403, it.code); assertFalse(it.body.string().contains("next.txt"))
             }
             assertEquals(receiver.url, LanTransferController.state.value.url)

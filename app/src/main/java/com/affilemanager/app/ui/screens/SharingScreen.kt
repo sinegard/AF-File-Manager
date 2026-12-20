@@ -194,7 +194,7 @@ fun SharingScreen(viewModel: MainViewModel, contentPadding: PaddingValues) {
                 receiveDirectory = preferences.nearbyReceivePath,
                 receiverAvatarUri = preferences.receiverAvatarUri,
                 onReceiverAvatarChange = { uri ->
-                    viewModel.updateShareScreenPreferences { it.copy(receiverAvatarUri = uri) }
+                    viewModel.updateShareScreenPreferences { it.copy(receiverAvatarUri = uri, publicPhoto = null) }
                 },
                 lanState = transfer,
                 incomingShare = incomingShare,

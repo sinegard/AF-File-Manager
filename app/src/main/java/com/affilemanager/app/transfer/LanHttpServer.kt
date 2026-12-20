@@ -101,11 +101,15 @@ class LanHttpServer(
     private val requireSenderApproval: Boolean = false,
     private val onSenderRequests: (List<NearbySenderRequest>) -> Unit = {},
     approvalNowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val sharedProfile: () -> NearbyProfilePhoto? = { null },
+    private val onPeerPhoto: (NearbyPairing, String?) -> Unit = { _, _ -> },
+    private val fileConflicts: NearbyFileConflicts? = null,
 ) : TemporaryLanServer {
     private data class Banners(val legacy: ByteArray?, val high: ByteArray?)
     init {
         require(groupBannerHigh == null || groupBanner != null)
         require(!groupMode || requireSenderApproval)
+        require(fileConflicts == null || requireSenderApproval)
     }
     @Volatile private var banners = Banners(groupBanner?.also { NearbyGroupBanner.validate(it) }?.copyOf(),
         groupBannerHigh?.also { NearbyGroupBanner.validate(it, true) }?.copyOf())
@@ -257,6 +261,7 @@ class LanHttpServer(
     override fun stop(reason: String) {
         if (!running.compareAndSet(true, false)) return
         senderApproval?.close()
+        fileConflicts?.close()
         runCatching { serverSocket?.close() }
         serverSocket = null
         executor.shutdownNow()
@@ -471,7 +476,14 @@ class LanHttpServer(
                 bindGroupPeer(request, peer)
                 // Record only. The recipient must select files and explicitly start the reverse send.
                 onNearbyPeer(peer, active.expiresAtMillis)
-                writeText(output, 200, "OK", "text/plain; charset=utf-8")
+                val profileHeaders = buildList {
+                    if (requireSenderApproval && !groupMode && request.headers[NearbyProfilePhoto.VERSION] == "1") {
+                        onPeerPhoto(peer, request.headers[NearbyProfilePhoto.PHOTO])
+                        add("${NearbyProfilePhoto.VERSION}: 1")
+                        sharedProfile()?.let { add("${NearbyProfilePhoto.PHOTO}: ${it.encoded}") }
+                    }
+                }
+                writeText(output, 200, "OK", "text/plain; charset=utf-8", profileHeaders)
             }
             request.method == "POST" && request.path == "/nearby/group/join" -> {
                 require(groupMode && !readOnly && request.contentLength in 1..NearbyPairing.MAX_PAYLOAD_LENGTH.toLong()) {
@@ -692,7 +704,8 @@ class LanHttpServer(
             extraHeaders = listOf("Set-Cookie: af_session=$token; HttpOnly; SameSite=Strict; Path=/" +
                 if (requireSenderApproval) "; Secure" else "",
                 "X-AF-Session-Expires: ${active.expiresAtMillis}", "X-AF-Queue-Version: 1", "X-AF-Concurrent-Uploads: $concurrentUploads",
-                "${NearbyTransferCapacity.HEADER}: ${NearbySourcePreparer.MAX_FILES}"),
+                "${NearbyTransferCapacity.HEADER}: ${NearbySourcePreparer.MAX_FILES}") +
+                if (requireSenderApproval && !groupMode) listOf("${NearbyProfilePhoto.VERSION}: 1") else emptyList(),
         )
     }
 
@@ -790,6 +803,20 @@ class LanHttpServer(
         var validatedPath: String? = null
         var diagnosticRoot = root
         var partial: File? = null
+        var stageAtDecision: java.nio.file.attribute.BasicFileAttributes? = null
+        fun removeStage(file: File): Boolean {
+            if (!file.exists()) return true
+            // A receive prompt can stay open for minutes. Another owner might have
+            // replaced the temporary path in the meantime, even if the user skipped.
+            stageAtDecision?.let { before ->
+                val now = runCatching { java.nio.file.Files.readAttributes(file.toPath(),
+                    java.nio.file.attribute.BasicFileAttributes::class.java, java.nio.file.LinkOption.NOFOLLOW_LINKS) }
+                    .getOrNull() ?: return false
+                if (!now.isRegularFile || before.fileKey() != now.fileKey() || before.creationTime() != now.creationTime() ||
+                    before.lastModifiedTime() != now.lastModifiedTime() || before.size() != now.size()) return false
+            }
+            return file.delete()
+        }
         var documentUpload: LanDocumentUpload? = null
         var progress: ((Boolean, TransferFailure?) -> Unit)? = null
         fun diagnostic(failure: TransferFailure? = null, errno: Int = 0) {
@@ -815,14 +842,15 @@ class LanHttpServer(
             val destination = receiveStorage?.directory(requestedRelativeDirectory, name, batchId != null && nearbyFiles.hasManifest())
                 ?: (if (batchId != null && nearbyFiles.hasManifest()) receiveTargets.directory(requestedRelativeDirectory, name)
                     else root to requireNotNull(requestedDirectory)).let { LanReceiveDirectory.Local(it.first, it.second) }
-            val target: File?
+            var target: File?
             val staging: File?
             if (destination is LanReceiveDirectory.Local) {
                 diagnosticRoot = destination.root
                 val directory = destination.directory
                 if (!directory.canWrite()) throw java.nio.file.AccessDeniedException(directory.path)
-                target = FileSystemRules.keepBothTarget(File(directory, name))
-                require(FileSystemRules.isContained(destination.root, target)) { "Tikslas išeina už pasirinkto katalogo" }
+                target = File(directory, name).let { if (fileConflicts == null) FileSystemRules.keepBothTarget(it) else it }
+                require(FileSystemRules.isContained(destination.root, directory)) { "Tikslas išeina už pasirinkto katalogo" }
+                if (fileConflicts == null) require(FileSystemRules.isContained(destination.root, target)) { "Tikslas išeina už pasirinkto katalogo" }
                 staging = File(directory, ".af-upload-${UUID.randomUUID()}.partial")
             } else {
                 target = null; staging = null
@@ -853,7 +881,7 @@ class LanHttpServer(
                     localPath = if (completed) publishedDocument?.uri ?: target?.absolutePath else null,
                     modifiedAtMillis = if (completed) publishedDocument?.modifiedAtMillis ?: target?.lastModified() ?: 0 else 0,
                     failure = failure,
-                    savedName = if (completed) publishedDocument?.name else null,
+                    savedName = if (completed) publishedDocument?.name ?: target?.name?.takeIf { it != name } else null,
                 )
                 if (nearbyFiles.hasManifest()) {
                     // Internal status is exact on every write; publish at a bounded rate,
@@ -946,19 +974,28 @@ class LanHttpServer(
                     throw java.util.concurrent.CancellationException("Siuntimas atšauktas")
                 check(boundPeer == null || !groupDirectory.isRemoved(boundPeer)) { "Organizatorius pašalino šį telefoną iš grupės" }
             }
-            if (documentUpload != null) {
-                publishedDocument = documentUpload.commit(length, checkpoint)
-            } else receivedFileCommitter.commitWithCopyDiagnostics(requireNotNull(staging), requireNotNull(target), length, checkpoint = checkpoint, onFallback = { failure ->
+            val save = fileConflicts?.let { NearbySaveRequest(it, senderName, length, checkpoint) }
+            fun createLocal(file: File) = receivedFileCommitter.commitWithCopyDiagnostics(requireNotNull(staging), file, length, checkpoint = checkpoint, onFallback = { failure ->
                 diagnostic(TransferFailure.classify(failure, phase), systemErrorNumber(failure))
                 phase = TransferPhase.COMMIT_COPY
                 diagnostic()
             }, onCopyPhase = { copyPhase -> phase = copyPhase })
+            if (documentUpload != null) {
+                publishedDocument = documentUpload.commit(length, save, checkpoint)
+            } else if (save != null) {
+                stageAtDecision = java.nio.file.Files.readAttributes(requireNotNull(staging).toPath(),
+                    java.nio.file.attribute.BasicFileAttributes::class.java, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                target = save.publishLocal(destination as LanReceiveDirectory.Local, staging, name) {
+                    phase = TransferPhase.COMMIT
+                    createLocal(it)
+                }
+            } else createLocal(requireNotNull(target))
             committed = true
             // The fallback leaves the owned staging file behind. Remove it before
             // publishing success or acknowledging the upload, not afterwards.
             // A verified destination must never be retried because unlink failed;
             // retain the finally cleanup attempt and the diagnostic in that case.
-            if (staging != null && staging.exists() && !staging.delete()) {
+            if (staging != null && !removeStage(staging)) {
                 phase = TransferPhase.NOTIFY
                 diagnostic(TransferFailure.STORAGE)
             }
@@ -976,6 +1013,9 @@ class LanHttpServer(
             diagnostic()
         } catch (failure: Exception) {
             val failedPhase = phase
+            if (failure is NearbySaveSkipped && batchId != null && nearbyFiles.status(batchId, fileIndex) != null) {
+                nearbyFiles.cancelFile(batchId, fileIndex)
+            }
             val errno = systemErrorNumber(failure).coerceIn(0, 4096)
             val category = when (errno) {
                 1, 13 -> TransferFailure.PERMISSION
@@ -1007,7 +1047,7 @@ class LanHttpServer(
             }
             throw ReceiverUploadException(category, failedPhase, errno, failure)
         } finally {
-            partial?.let { if (it.exists()) it.delete() }
+            partial?.let { removeStage(it) }
             documentUpload?.let { runCatching { it.close() } }
         }
     }

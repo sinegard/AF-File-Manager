@@ -11,10 +11,14 @@ internal object NearbyPickerSelection {
         else -> current + (entry.absolutePath to entry)
     }
 
-    fun togglePage(current: Map<String, FileEntry>, page: List<FileEntry>): Map<String, FileEntry> {
+    /** Null means the whole page would not fit. Never silently queue a prefix. */
+    fun togglePage(current: Map<String, FileEntry>, page: List<FileEntry>): Map<String, FileEntry>? {
         if (page.isNotEmpty() && page.all { it.absolutePath in current }) return current - page.map { it.absolutePath }.toSet()
         val result = current.toMutableMap()
-        page.forEach { entry -> if (result.size < NearbySourcePreparer.MAX_FILES) result[entry.absolutePath] = entry }
+        page.forEach { entry ->
+            result[entry.absolutePath] = entry
+            if (result.size > NearbySourcePreparer.MAX_FILES) return null
+        }
         return result
     }
 }

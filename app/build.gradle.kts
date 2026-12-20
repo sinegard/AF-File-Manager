@@ -35,8 +35,8 @@ android {
         applicationId = "com.affilemanager.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 80
-        versionName = "0.52.0"
+        versionCode = 81
+        versionName = "0.53.0"
 
         buildConfigField("String", "UPDATE_REPOSITORY", "\"sinegard/AF-File-Manager\"")
 
@@ -237,9 +237,10 @@ dependencies {
     implementation("commons-net:commons-net:3.13.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
+    // Already in the locked runtime via SMBJ. Use the ASN.1 types directly for locale-neutral TLS dates.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     constraints {
         implementation("com.google.guava:guava:33.8.0-android")
-        implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     }
     implementation("com.google.zxing:core:3.5.4")
     implementation("org.apache.commons:commons-compress:1.28.0")

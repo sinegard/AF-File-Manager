@@ -784,7 +784,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val searchDraftPreferences: StateFlow<SearchDraftPreferences> = _searchDraftPreferences.asStateFlow()
 
     private val _shareScreenPreferences = MutableStateFlow(
-        graph.uiPreferences.loadShare(initialPrimaryPath, defaultReceiverName),
+        graph.uiPreferences.loadShare(initialPrimaryPath, defaultReceiverName).also {
+            graph.uiPreferences.outgoingPhoto = it.publicPhoto
+        },
     )
     val shareScreenPreferences: StateFlow<ShareScreenPreferences> = _shareScreenPreferences.asStateFlow()
 
@@ -995,8 +997,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateShareScreenPreferences(transform: (ShareScreenPreferences) -> ShareScreenPreferences) {
-        val updated = transform(_shareScreenPreferences.value)
-        if (updated == _shareScreenPreferences.value) return
+        val before = _shareScreenPreferences.value
+        val proposed = transform(before)
+        val updated = if (proposed.receiverAvatarUri != before.receiverAvatarUri) proposed.copy(publicPhoto = null) else proposed
+        if (updated == before) return
+        graph.uiPreferences.outgoingPhoto = updated.publicPhoto
         _shareScreenPreferences.value = updated
         sharePreferenceSaveRequests.trySend(updated)
     }
@@ -2759,7 +2764,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (path !in combined) {
                         require(combined.size < limit) { "Vienu kartu galima siųsti iki $limit failų" }
-                        combined[path] = graph.nearbySourceReader.node(path).entry
+                        combined[path] = graph.nearbySourceReader.transferNode(path).entry
                     }
                 }
                 graph.nearbySources.prepareEntries(combined.values)

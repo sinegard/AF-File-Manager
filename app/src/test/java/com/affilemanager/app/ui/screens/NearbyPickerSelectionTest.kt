@@ -19,14 +19,15 @@ class NearbyPickerSelectionTest {
 
     @Test fun pageToggleOnlyRemovesThatPageAndNeverExceedsTransferAdmissionLimit() {
         val firstPage = (0 until 240).map(::entry)
-        var selection = NearbyPickerSelection.togglePage(emptyMap(), firstPage)
+        var selection = requireNotNull(NearbyPickerSelection.togglePage(emptyMap(), firstPage))
         selection = NearbyPickerSelection.toggle(selection, entry(10_001))
-        selection = NearbyPickerSelection.togglePage(selection, firstPage)
+        selection = requireNotNull(NearbyPickerSelection.togglePage(selection, firstPage))
         assertEquals(listOf(entry(10_001)), selection.values.toList())
-        selection = NearbyPickerSelection.togglePage(
-            selection,
-            (0 until NearbySourcePreparer.MAX_FILES + 200).map(::entry),
-        )
+        val full = (0 until NearbySourcePreparer.MAX_FILES).map(::entry)
+        assertNull(NearbyPickerSelection.togglePage(selection, full + entry(50_000)))
+        assertEquals(listOf(entry(10_001)), selection.values.toList())
+        selection = requireNotNull(NearbyPickerSelection.togglePage(selection, full + entry(0)))
+        assertNull(NearbyPickerSelection.togglePage(selection, listOf(entry(0), entry(50_000))))
         assertEquals(NearbySourcePreparer.MAX_FILES, selection.size)
         assertTrue(entry(10_001).absolutePath in selection)
         assertEquals(selection, NearbyPickerSelection.toggle(selection, entry(50_000)))

@@ -145,6 +145,8 @@ object NearbyTransferHistoryController {
     private var hasContent = false
     private var groupBanner: ByteArray? = null
     private var savedBanner: ByteArray? = null
+    private var peerPhoto: String? = null
+    private var savedPeerPhoto: String? = null
 
     @Synchronized
     fun initialize(context: Context) {
@@ -198,7 +200,20 @@ object NearbyTransferHistoryController {
             beginGroupSession(NearbyGroupInvite(group.organizer, group.groupName))
             return
         }
-        begin("${pairing.host}:${pairing.port}:${pairing.receiverName}", pairing.receiverName)
+        begin(peerKey(pairing), pairing.receiverName)
+    }
+
+    // A name or reused network address is not proof of identity. Include the
+    // current certificate pin, never the temporary password, in this in-memory key.
+    private fun peerKey(pairing: NearbyPairing) =
+        "phone:${pairing.host}:${pairing.port}:${pairing.code.substringAfterLast('.')}"
+
+    @Synchronized
+    internal fun updatePeerPhoto(pairing: NearbyPairing, encoded: String?) {
+        val active = current ?: return
+        if (active.groupName != null || identity != peerKey(pairing) || encoded == peerPhoto) return
+        peerPhoto = encoded
+        if (hasContent) storePicture(active.id)
     }
 
     @Synchronized
@@ -225,11 +240,20 @@ object NearbyTransferHistoryController {
         if (active.groupName == null || groupBanner === bytes) return
         groupBanner = bytes
         if (hasContent) {
-            storeBanner(active.id)
+            storePicture(active.id)
         }
     }
 
-    private fun storeBanner(id: String) {
+    private fun storePicture(id: String) {
+        if (current?.groupName == null) {
+            val encoded = peerPhoto
+            if (encoded == savedPeerPhoto) return
+            if (enqueue {
+                val image = if (encoded == null) null else NearbyProfilePhoto.received(encoded) ?: return@enqueue
+                avatar(id, image, custom = false)
+            }) savedPeerPhoto = encoded
+            return
+        }
         val bytes = groupBanner
         if (savedBanner === bytes) return
         if (enqueue {
@@ -260,7 +284,7 @@ object NearbyTransferHistoryController {
         if (!enqueue { save(delta) }) return
         if (outgoing) outgoingSnapshot = files else incomingSnapshot = files
         hasContent = true
-        storeBanner(active.id)
+        storePicture(active.id)
     }
 
     @Synchronized
@@ -268,7 +292,7 @@ object NearbyTransferHistoryController {
         val active = session(message.senderName)
         if (!enqueue { save(NearbyTransferHistoryRules.appendMessage(active, message)) }) return
         hasContent = true
-        storeBanner(active.id)
+        storePicture(active.id)
     }
 
     @Synchronized
@@ -289,6 +313,8 @@ object NearbyTransferHistoryController {
         hasContent = false
         groupBanner = null
         savedBanner = null
+        peerPhoto = null
+        savedPeerPhoto = null
     }
 
     @Synchronized

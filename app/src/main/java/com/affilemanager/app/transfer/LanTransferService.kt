@@ -2,6 +2,7 @@ package com.affilemanager.app.transfer
 
 import com.affilemanager.app.ui.localization.appString
 import com.affilemanager.app.ui.localization.appLanguageContext
+import com.affilemanager.app.ui.localization.UiTranslator
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -56,6 +57,7 @@ data class LanTransferState(
     val discoveryError: String? = null,
     val phoneReceiver: Boolean = false,
     val pendingSenders: List<NearbySenderRequest> = emptyList(),
+    val fileConflicts: NearbyFileConflicts? = null,
     val receiveSessionId: String? = null,
 ) {
     override fun toString(): String =
@@ -98,7 +100,7 @@ object LanTransferController {
         groupMode: Boolean = false,
         receiverName: String = "AF File Manager",
         groupName: String = "AF group",
-        groupOrganizer: Boolean = true,
+        joinInvite: NearbyGroupInvite? = null,
         receiveConfiguration: NearbyReceiveConfiguration = NearbyReceiveConfiguration(),
         groupBanner: ByteArray? = null,
         groupBannerHigh: ByteArray? = null,
@@ -121,7 +123,7 @@ object LanTransferController {
             .putExtra(LanTransferService.EXTRA_RECEIVER_NAME, receiverName.take(NearbyPairing.MAX_NAME_LENGTH))
             .putExtra(LanTransferService.EXTRA_GROUP_NAME, groupName.take(NearbyGroupInvite.MAX_GROUP_NAME_LENGTH))
             .putExtra("bind_address", bindAddress)
-            .putExtra("group_organizer", groupOrganizer)
+            .putExtra("group_invite", joinInvite?.encoded())
             .putExtra("concurrent_uploads", receiveConfiguration.concurrentUploads)
             .putExtra("type_destinations", receiveConfiguration.pathsJson())
             .putStringArrayListExtra("receive_allowed_roots", ArrayList(receiveConfiguration.approvedRootPaths))
@@ -147,10 +149,11 @@ object LanTransferController {
             it.copy(pendingSenders = requests) else it }
     }
 
-    internal fun updateGroupBanner(context: Context, bytes: ByteArray?, highQuality: ByteArray? = null) {
+    internal fun updateGroupBanner(context: Context, sessionId: String, bytes: ByteArray?, highQuality: ByteArray? = null) {
         bytes?.let { NearbyGroupBanner.validate(it) }
         highQuality?.let { NearbyGroupBanner.validate(it, true) }
         context.startService(Intent(context, LanTransferService::class.java).setAction("com.affilemanager.app.action.GROUP_BANNER")
+            .putExtra("receive_session_id", sessionId)
             .putExtra("group_banner_bytes", bytes).putExtra("group_banner_high_bytes", highQuality))
     }
 
@@ -244,6 +247,7 @@ class LanTransferService : Service() {
     private var advertiser: NearbyDeviceAdvertiser? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startup: Job? = null
+    private var conflictNotice: Job? = null
     private val serverLock = Any()
     private val generation = java.util.concurrent.atomic.AtomicLong()
     private var receiverStore: NearbyReceiveStorage? = null
@@ -270,9 +274,17 @@ class LanTransferService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == "com.affilemanager.app.action.GROUP_BANNER") {
-            runCatching { server?.setGroupBanner(intent.getByteArrayExtra("group_banner_bytes"), intent.getByteArrayExtra("group_banner_high_bytes")) }
-                .onSuccess { NearbyTransferHistoryController.updateGroupBanner(intent.getByteArrayExtra("group_banner_bytes")) }
-                .onFailure { LanTransferController.publish(LanTransferController.state.value.copy(message = "Grupės paveikslėlio pakeisti nepavyko")) }
+            synchronized(serverLock) {
+                val state = LanTransferController.state.value
+                if (state.status == LanTransferStatus.RUNNING && state.groupMode && state.receiveSessionId != null &&
+                    state.receiveSessionId == intent.getStringExtra("receive_session_id") &&
+                    NearbyGroupController.state.value.status == NearbyGroupStatus.HOSTING) {
+                    val bytes = intent.getByteArrayExtra("group_banner_bytes")
+                    runCatching { requireNotNull(server).setGroupBanner(bytes, intent.getByteArrayExtra("group_banner_high_bytes")) }
+                        .onSuccess { NearbyTransferHistoryController.updateGroupBanner(bytes) }
+                        .onFailure { LanTransferController.publish(state.copy(message = "Grupės paveikslėlio pakeisti nepavyko")) }
+                }
+            }
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
@@ -360,11 +372,13 @@ class LanTransferService : Service() {
                 readOnly = options.readOnly,
                 anonymous = options.anonymous,
                 groupMode = groupMode,
+                phoneReceiver = phoneReceiver,
                 message = "Ieškomas privatus vietinio tinklo adresas",
             ),
         )
         val requestGeneration = synchronized(serverLock) { generation.incrementAndGet() }
         val receiveSessionId = java.util.UUID.randomUUID().toString()
+        val fileConflicts = if (phoneReceiver) NearbyFileConflicts() else null
         val startWork: () -> Unit = {
         var candidate: TemporaryLanServer? = null
         var preparedNamespace: File? = null
@@ -423,8 +437,11 @@ class LanTransferService : Service() {
                     receiveDestinations = typeDestinations,
                     receiveStorage = preparedStore,
                     requireSenderApproval = phoneReceiver,
+                    fileConflicts = fileConflicts,
                     approvalNowMillis = android.os.SystemClock::elapsedRealtime,
                     onSenderRequests = { LanTransferController.publishSenderRequests(receiveSessionId, it) },
+                    sharedProfile = { (application as com.affilemanager.app.AFFileManagerApplication).graph.uiPreferences.outgoingPhoto },
+                    onPeerPhoto = NearbyTransferHistoryController::updatePeerPhoto,
                     groupBanner = intent.getByteArrayExtra("group_banner_bytes"),
                     groupBannerHigh = intent.getByteArrayExtra("group_banner_high_bytes"),
                     language = appLanguageContext().resources.configuration.locales[0].language,
@@ -498,23 +515,50 @@ class LanTransferService : Service() {
                     expiresAtMillis = session.expiresAtMillis,
                     phoneReceiver = phoneReceiver,
                     receiveSessionId = receiveSessionId.takeIf { phoneReceiver },
+                    fileConflicts = fileConflicts,
                     pendingSenders = candidate?.pendingNearbySenders().orEmpty(),
                     message = "Serveris pasiekiamas tik pasirinktame privačiame tinkle",
                 ),
             )
-            val groupOrganizer = intent.getBooleanExtra("group_organizer", true)
-            if (groupMode && groupOrganizer) {
-                val organizer = NearbyPairing.create(session.address, session.port, session.code, receiverName)
-                NearbyGroupController.host(NearbyGroupInvite(organizer, groupName))
-                NearbyTransferHistoryController.updateGroupBanner(intent.getByteArrayExtra("group_banner_bytes"))
+            val invitation = intent.getStringExtra("group_invite")?.let(NearbyGroupInvite::parse)
+            if (groupMode) {
+                val own = NearbyPairing.create(session.address, session.port, session.code, receiverName)
+                // Joining belongs to the receiver that we just started. Recomposition,
+                // rotation or closing a dialog must not leave an orphaned listener.
+                if (invitation != null) NearbyGroupController.join(invitation, own)
+                else {
+                    NearbyGroupController.host(NearbyGroupInvite(own, groupName))
+                    NearbyTransferHistoryController.updateGroupBanner(intent.getByteArrayExtra("group_banner_bytes"))
+                }
             }
             if (phoneReceiver && !session.readOnly) {
                 advertiser = NearbyDeviceAdvertiser(this) { error ->
                     LanTransferController.publish(LanTransferController.state.value.copy(discoveryError = error))
                 }.also { it.start(NearbyPairing.create(session.address, session.port, session.code, receiverName),
-                    receiverName, groupName.takeIf { groupMode && groupOrganizer }) }
+                    receiverName, groupName.takeIf { groupMode && invitation == null }) }
             }
             startAsForeground(runningNotification(session), phoneReceiver)
+            if (fileConflicts != null) {
+                conflictNotice?.cancel()
+                conflictNotice = serviceScope.launch {
+                    var showingConflict = false
+                    fileConflicts.current.collect { prompt ->
+                        if ((prompt != null) == showingConflict) return@collect
+                        showingConflict = prompt != null
+                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                            android.content.pm.PackageManager.PERMISSION_GRANTED) return@collect
+                        synchronized(serverLock) {
+                            if (generation.get() != requestGeneration || LanTransferController.state.value.fileConflicts !== fileConflicts) return@collect
+                            // The lock screen never needs a sender, path or file name.
+                            val label = if (prompt != null) UiTranslator.translate(
+                                if (prompt.existingSize != null) "Toks pavadinimas jau naudojamas" else "Pabandykite kitą pavadinimą",
+                                appLanguageContext().resources.configuration.locales[0].language) else session.url
+                            runCatching { getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, runningNotification(session, label)) }
+                        }
+                    }
+                }
+            }
         } }.onFailure { error -> synchronized(serverLock) {
             candidate?.stop("Gavimo sesijos paleisti nepavyko")
             preparedNamespace?.delete()
@@ -580,6 +624,7 @@ class LanTransferService : Service() {
     }
 
     private fun stopServer(reason: String) {
+        conflictNotice?.cancel()
         synchronized(serverLock) { generation.incrementAndGet(); startup?.cancel() }
         advertiser?.close()
         advertiser = null
@@ -618,9 +663,9 @@ class LanTransferService : Service() {
         .setContentText(appString(R.string.lan_transfer_starting_text))
         .build()
 
-    private fun runningNotification(session: LanServerSession): Notification = notificationBuilder()
+    private fun runningNotification(session: LanServerSession, text: String = session.url): Notification = notificationBuilder()
         .setContentTitle(appString(R.string.lan_transfer_running_title))
-        .setContentText(session.url)
+        .setContentText(text)
         .addAction(0, appString(R.string.stop), stopPendingIntent())
         .build()
 

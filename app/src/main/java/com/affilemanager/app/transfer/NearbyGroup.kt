@@ -211,6 +211,16 @@ data class NearbyGroupState(
     val banner: ByteArray? = null,
 )
 
+/** Only retry on our own failed member listener, never on a host, a new session or another share. */
+internal fun NearbyGroupState.retryListener(lan: LanTransferState, root: String): NearbyPairing? {
+    val own = ownPairing ?: return null
+    if (status != NearbyGroupStatus.ERROR || !lan.groupMode || !lan.phoneReceiver || lan.readOnly ||
+        lan.status != LanTransferStatus.RUNNING || lan.protocol != LanTransferProtocol.WEB ||
+        lan.rootPath != root || lan.code != own.code || lan.incomingUpload != null || lan.pendingSenders.isNotEmpty()) return null
+    val uri = runCatching { URI(lan.url ?: return null) }.getOrNull() ?: return null
+    return own.takeIf { uri.host == it.host && uri.port == it.port }
+}
+
 internal fun groupPairingConfirmed(previous: NearbyGroupState, current: NearbyGroupState): Boolean {
     if (current.status == NearbyGroupStatus.JOINED && previous.status != NearbyGroupStatus.JOINED) return true
     if (previous.status != NearbyGroupStatus.HOSTING || current.status != NearbyGroupStatus.HOSTING) return false

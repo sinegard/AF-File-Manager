@@ -135,6 +135,22 @@ class UiPreferenceRepositoryTest {
     }
 
     @Test
+    fun profilePictureIsNeverPublishedImplicitlyAndOptOutSurvivesReopening() {
+        val local = ShareScreenPreferences("/storage", receiverAvatarUri = "content://images/picked")
+        val picture = android.graphics.Bitmap.createBitmap(72, 72, android.graphics.Bitmap.Config.ARGB_8888)
+        val thumb = try { requireNotNull(com.affilemanager.app.transfer.NearbyProfilePhoto.share(picture)) }
+            finally { picture.recycle() }
+        fun reopen() = UiPreferenceRepository(context).loadShare("/storage", "Phone")
+        repository.saveShare(local, "/storage", "Phone")
+        assertEquals(null, reopen().publicPhoto)
+        repository.saveShare(local.copy(publicPhoto = thumb), "/storage", "Phone")
+        assertEquals(thumb.encoded, reopen().publicPhoto?.encoded)
+        repository.saveShare(local, "/storage", "Phone")
+        assertEquals(null, reopen().publicPhoto)
+        assertEquals(local.receiverAvatarUri, reopen().receiverAvatarUri)
+    }
+
+    @Test
     fun nearbyReceiveHistoryIsBoundedAndContainsNoPairingSecrets() {
         val destinations = (0..8).fold(ShareScreenPreferences(sharedPath = "/storage", nearbyReceivePath = "/storage")) {
             state, index -> state.withNearbyReceivePath("/storage/folder-$index")

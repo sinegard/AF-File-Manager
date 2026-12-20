@@ -200,7 +200,7 @@ internal class NearbyReceiveStorage(
     }
 
     private inner class DocumentUpload(private val storage: AfDocumentStorage, private val folder: AfLocationRef,
-                                       requestedName: String) : LanDocumentUpload {
+                                       private val requestedName: String) : LanDocumentUpload {
         private val digest = MessageDigest.getInstance("SHA-256")
         private val stageName = ".af-nearby-${UUID.randomUUID()}.partial"
         private val parentUri = runBlocking { storage.uriFor(folder, write = true) }
@@ -210,19 +210,7 @@ internal class NearbyReceiveStorage(
         private var published = false
         private var closed = false
         private var disposed = false
-        private val target = runBlocking {
-            val used = storage.list(folder).mapTo(hashSetOf()) { it.name }
-            var name = FileSystemRules.validateFileName(requestedName).getOrThrow()
-            val dot = name.lastIndexOf('.').takeIf { it > 0 }
-            val stem = dot?.let { name.substring(0, it) } ?: name
-            val extension = dot?.let { name.substring(it) }.orEmpty()
-            var suffix = 0
-            while (name in used) {
-                require(++suffix <= 10_000) { "Nepavyko parinkti laisvo pavadinimo" }
-                name = "$stem ($suffix)$extension"
-            }
-            AfWorkflowPaths.child(folder, name)
-        }
+        private val target = AfWorkflowPaths.child(folder, FileSystemRules.validateFileName(requestedName).getOrThrow())
         private val journalId = journal.reserve(parentUri, stageName)
         private val stageUri = try {
             requireNotNull(android.provider.DocumentsContract.createDocument(app.contentResolver, parentUri,
@@ -268,17 +256,35 @@ internal class NearbyReceiveStorage(
             }
         }
         override fun sync() { output.flush(); if (OsConstants.S_ISREG(Os.fstat(descriptor.fileDescriptor).st_mode)) descriptor.fileDescriptor.sync() }
-        override fun commit(expectedSize: Long, checkpoint: () -> Unit): LanPublishedDocument = runBlocking {
+        override fun commit(expectedSize: Long, request: NearbySaveRequest?, checkpoint: () -> Unit): LanPublishedDocument {
+            runBlocking {
+                checkpoint()
+                requireDocumentAccess(folder.path.toUri(), write = true)
+                require(storage.stat(stageLocation)?.sizeBytes == expectedSize && storage.hash(stageLocation, null, checkpoint) == payloadHash) {
+                    "Document copy verification failed"
+                }
+            }
+            if (request == null) return runBlocking { install(target, expectedSize, checkpoint) }
+            val destination = NearbyDocumentDestination(storage, folder, parentUri, checkpoint, warning)
+            return request.publish(requestedName, destination.label, destination::inspect, destination::suggest) { name, replace ->
+                runBlocking {
+                    val location = AfWorkflowPaths.child(folder, name)
+                    if (replace == null) install(location, expectedSize, checkpoint)
+                    else destination.replace(location, replace) { install(location, expectedSize, checkpoint) }
+                }
+            }
+        }
+
+        private suspend fun install(target: AfLocationRef, expectedSize: Long, checkpoint: () -> Unit): LanPublishedDocument {
             checkpoint()
             requireDocumentAccess(folder.path.toUri(), write = true)
             val hash = requireNotNull(payloadHash)
-            require(storage.stat(stageLocation)?.sizeBytes == expectedSize && storage.hash(stageLocation, null, checkpoint) == hash) { "Document copy verification failed" }
             storage.installStream(expectedSize, hash, {
                 requireNotNull(app.contentResolver.openInputStream(stageUri)) { "Document cannot be opened" }
             }, target, OperationContext.background(), checkpoint)
             published = true
             val node = requireNotNull(storage.stat(target))
-            LanPublishedDocument(storage.uriFor(target).toString(), node.name, node.modifiedAtMillis ?: 0)
+            return LanPublishedDocument(storage.uriFor(target).toString(), node.name, node.modifiedAtMillis ?: 0)
         }
         override fun close() {
             if (disposed) return

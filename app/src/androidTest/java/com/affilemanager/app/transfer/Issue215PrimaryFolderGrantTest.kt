@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -31,6 +32,7 @@ import com.affilemanager.app.media.editing.MediaTestFixtures
 import com.affilemanager.app.model.EntryKind
 import com.affilemanager.app.ui.MainViewModel
 import com.affilemanager.app.ui.screens.NearbyReceiveLocation
+import com.affilemanager.app.ui.screens.NearbyFileConflictDialog
 import com.affilemanager.app.uiAuditDirectory
 import okhttp3.FormBody
 import okhttp3.Headers
@@ -52,6 +54,7 @@ import java.nio.file.FileSystemException
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Real DocumentsUI grant and provider publication; raw errno is a controlled fixture, not HONOR firmware. */
@@ -80,6 +83,7 @@ class Issue215PrimaryFolderGrantTest {
         val types = mapOf(EntryKind.VIDEO to videos.path, EntryKind.IMAGE to photos.path)
         val config = NearbyReceiveConfiguration(typePaths = types, approvedRootPaths = listOf(primary.path))
         val store = NearbyReceiveStorage(app, app.graph.nearbySourceReader, root.path, config)
+        val conflicts = NearbyFileConflicts()
         assertFalse(store.usesDocuments)
         val rawOpenDenials = AtomicInteger()
         val denyRawPublication = ReceivedFileCommitter(
@@ -103,7 +107,7 @@ class Issue215PrimaryFolderGrantTest {
             val photoHash = digest(photo.inputStream())
             compose.runOnIdle { vm.updateShareScreenPreferences { it.withNearbyReceivePath(root.path).copy(nearbyTypePaths = types) } }
             LanHttpServer(root, InetAddress.getByName("127.0.0.1"), durationMinutes = 0, receiveStorage = store,
-                requireSenderApproval = true, receivedFileCommitter = denyRawPublication,
+                requireSenderApproval = true, fileConflicts = conflicts, receivedFileCommitter = denyRawPublication,
                 onUploadProgress = LanTransferController::publishUpload).use { server ->
                 val session = server.start()
                 client = NearbyTls.client(client, session.code)
@@ -111,7 +115,7 @@ class Issue215PrimaryFolderGrantTest {
                 val receiverId = UUID.randomUUID().toString()
                 LanTransferController.attachReceiver(store)
                 LanTransferController.publish(LanTransferState(status = LanTransferStatus.RUNNING, rootPath = root.path,
-                    rootName = root.name, phoneReceiver = true, url = endpoint, receiveSessionId = receiverId))
+                    rootName = root.name, phoneReceiver = true, fileConflicts = conflicts, url = endpoint, receiveSessionId = receiverId))
                 assertEquals(401, post(endpoint, "upload?name=unapproved.jpg", photo.asRequestBody()).status)
                 val pending = post(endpoint, "login", FormBody.Builder().add("code", session.code)
                     .add("client", NearbySenderApproval.clientId()).add("name", "Owned test sender").build(),
@@ -123,7 +127,28 @@ class Issue215PrimaryFolderGrantTest {
                 assertEquals(200, approved.status)
                 val cookie = requireNotNull(approved.headers["Set-Cookie"]).substringBefore(';')
                 val batch = announce(endpoint, cookie, listOf(movie, photo))
-                val failure = upload(endpoint, cookie, batch, movie, 1, 2)
+                compose.setContent { MaterialTheme {
+                    val state by LanTransferController.state.collectAsState()
+                    NearbyFileConflictDialog(state, unlocked = true)
+                    Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
+                        NearbyReceiveLocation(vm, state)
+                    }
+                } }
+                fun decide(file: File, id: String, count: Int, choose: () -> Unit): Reply {
+                    val worker = Executors.newSingleThreadExecutor()
+                    try {
+                        val response = worker.submit<Reply> { upload(endpoint, cookie, id, file, 1, count) }
+                        compose.waitUntil(20_000) { conflicts.current.value != null || response.isDone }
+                        assertEquals(file.name, conflicts.current.value?.name)
+                        compose.waitForIdle()
+                        choose()
+                        return response.get(25, TimeUnit.SECONDS)
+                    } finally { worker.shutdownNow() }
+                }
+                val failure = decide(movie, batch, 2) {
+                    compose.onNodeWithTag("nearby_conflict_name").performTextReplacement("local.mp4")
+                    compose.onNodeWithTag("nearby_conflict_save").performClick()
+                }
                 assertTrue(failure.status >= 400)
                 assertEquals(TransferFailure.PERMISSION.code, failure.headers[LanHttpServer.ERROR_CODE_HEADER])
                 assertEquals(TransferPhase.COMMIT_COPY_OPEN.code, failure.headers[LanHttpServer.ERROR_PHASE_HEADER])
@@ -133,13 +158,6 @@ class Issue215PrimaryFolderGrantTest {
                 assertNull(failed.localPath)
                 assertEquals(listOf(conflict.name), videos.list()!!.toList())
                 assertEquals(1, rawOpenDenials.get())
-
-                compose.setContent { MaterialTheme {
-                    val state by LanTransferController.state.collectAsState()
-                    Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
-                        NearbyReceiveLocation(vm, state)
-                    }
-                } }
                 compose.onNodeWithTag("nearby_receive_path").performClick()
                 compose.onNodeWithTag("nearby_receive_android_folder").assertIsDisplayed()
                 capture("receive-location-menu")
@@ -158,7 +176,11 @@ class Issue215PrimaryFolderGrantTest {
                     NearbyReceiveConfiguration(approvedRootPaths = listOf(primary.path)))
                 assertFalse(elsewhere.usesDocuments)
 
-                assertEquals(201, upload(endpoint, cookie, batch, movie, 1, 2).status)
+                assertEquals(201, decide(movie, batch, 2) {
+                    assertEquals("sample (1).mp4", conflicts.current.value?.suggestedName)
+                    capture("receive-conflict")
+                    compose.onNodeWithTag("nearby_conflict_save").performClick()
+                }.status)
                 assertEquals(201, upload(endpoint, cookie, batch, photo, 2, 2).status)
                 val completed = LanTransferController.state.value.incomingUpload!!.files
                 assertEquals(listOf(TransferFileStatus.COMPLETED, TransferFileStatus.COMPLETED), completed.map { it.status })
@@ -178,6 +200,41 @@ class Issue215PrimaryFolderGrantTest {
                 assertEquals(listOf("image.jpg"), photos.list()!!.toList())
                 assertEquals(setOf("Videos", "Photos"), root.list()!!.toSet())
                 assertEquals(1, rawOpenDenials.get())
+
+                val replacement = File(originals, "image.jpg").apply { writeText("Explicit replacement") }
+                val nextBatch = announce(endpoint, cookie, listOf(replacement))
+                assertEquals(201, decide(replacement, nextBatch, 1) {
+                    compose.onNodeWithTag("nearby_conflict_replace").performClick()
+                    compose.onNodeWithTag("nearby_conflict_back").performClick()
+                    assertEquals(photoHash, digest(File(photos, photo.name).inputStream()))
+                    compose.onNodeWithTag("nearby_conflict_replace").performClick()
+                    compose.onNodeWithTag("nearby_conflict_confirm").assertIsDisplayed()
+                    capture("receive-confirm-overwrite")
+                    compose.onNodeWithTag("nearby_conflict_confirm").performClick()
+                }.status)
+                assertEquals(replacement.readText(), File(photos, photo.name).readText())
+                assertEquals(listOf("image.jpg"), photos.list()!!.toList())
+                // Simulate cancellation after the old document has been moved out
+                // of the way, but before we have a verified new document.
+                val location = com.affilemanager.app.workflow.AfLocationRef.document(grant.toString())
+                val folder = com.affilemanager.app.workflow.AfWorkflowPaths.child(location, photos.name)
+                val storage = com.affilemanager.app.workflow.AfDocumentStorage(app)
+                kotlinx.coroutines.runBlocking {
+                    try {
+                        val destination = NearbyDocumentDestination(storage, folder, storage.uriFor(folder), {}, { error(it) })
+                        val target = com.affilemanager.app.workflow.AfWorkflowPaths.child(folder, photo.name)
+                        val beforeReplace = requireNotNull(destination.inspect(photo.name))
+                        val aborted = runCatching {
+                            destination.replace(target, beforeReplace) {
+                                assertFalse(File(photos, photo.name).exists())
+                                throw java.util.concurrent.CancellationException("Test cancellation")
+                            }
+                        }
+                        assertTrue(aborted.exceptionOrNull() is java.util.concurrent.CancellationException)
+                        assertEquals(replacement.readText(), File(photos, photo.name).readText())
+                        assertEquals(listOf(photo.name), photos.list()!!.toList())
+                    } finally { storage.close() }
+                }
 
                 app.contentResolver.releasePersistableUriPermission(grant, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 val revoked = runCatching { (store.directory("", photo.name, true) as LanReceiveDirectory.Documents).open("revoked.jpg").close() }
@@ -261,6 +318,7 @@ class Issue215PrimaryFolderGrantTest {
     }
 
     private fun capture(name: String) {
+        compose.waitForIdle()
         instrumentation.waitForIdleSync()
         instrumentation.uiAutomation.waitForIdle(250, 4_000)
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())

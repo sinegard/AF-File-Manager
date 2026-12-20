@@ -8,7 +8,8 @@ import java.util.concurrent.TimeUnit
 
 /** The same bounded consent handshake is used by single transfers and group joins. */
 internal object NearbyLoginClient {
-    class Accepted(val cookie: String, val expires: Long, val queue: Boolean, val concurrency: String?, val capacity: String?) {
+    class Accepted(val cookie: String, val expires: Long, val queue: Boolean, val concurrency: String?, val capacity: String?,
+        val profileSupported: Boolean = false) {
         override fun toString() = "AcceptedNearbySession"
     }
 
@@ -52,7 +53,8 @@ internal object NearbyLoginClient {
                             accepted = true
                             return Accepted(cookie, response.header("X-AF-Session-Expires")?.toLongOrNull()
                                 ?: (System.currentTimeMillis() + 15 * 60_000L), response.header("X-AF-Queue-Version") == "1",
-                                response.header("X-AF-Concurrent-Uploads"), response.header(NearbyTransferCapacity.HEADER))
+                                response.header("X-AF-Concurrent-Uploads"), response.header(NearbyTransferCapacity.HEADER),
+                                response.header(NearbyProfilePhoto.VERSION) == "1")
                         }
                         403 -> error(if (ticket != null) "Gavėjas atmetė prisijungimą" else "Gavęs telefonas atmetė susiejimo kodą (403)")
                         410 -> error("Patvirtinimo užklausa nebegalioja")

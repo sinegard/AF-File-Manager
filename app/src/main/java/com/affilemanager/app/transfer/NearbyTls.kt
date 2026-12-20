@@ -3,13 +3,11 @@ package com.affilemanager.app.transfer
 import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
-import okhttp3.tls.HeldCertificate
 import java.net.Proxy
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Base64
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.X509TrustManager
@@ -26,11 +24,7 @@ internal object NearbyTls {
     class Listener(val socket: SSLServerSocket, val code: String)
 
     fun listen(address: String, secret: String): Listener {
-        val now = System.currentTimeMillis()
-        val key = HeldCertificate.Builder().ecdsa256().commonName("AF File Manager")
-            .addSubjectAlternativeName(address)
-            .validityInterval(now - TimeUnit.DAYS.toMillis(1), now + TimeUnit.DAYS.toMillis(30))
-            .build()
+        val key = nearbySessionCertificate(address)
         val credentials = HandshakeCertificates.Builder().heldCertificate(key).build()
         val socket = credentials.sslContext().serverSocketFactory.createServerSocket() as SSLServerSocket
         socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()

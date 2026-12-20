@@ -80,12 +80,7 @@ object NearbyTransferController {
         var current = LanTransferController.state.value
         if (current.status !in setOf(LanTransferStatus.RUNNING, LanTransferStatus.STARTING)) {
             val before = current
-            val address = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                java.net.DatagramSocket().use { socket ->
-                    socket.connect(java.net.InetAddress.getByName(peer.host), peer.port)
-                    socket.localAddress.hostAddress
-                }
-            }
+            val address = NearbyReturnRoute.address(peer)
             LanTransferController.start(
                 context = context,
                 rootPath = root,
@@ -98,6 +93,10 @@ object NearbyTransferController {
                 it !== before && it.status in setOf(LanTransferStatus.RUNNING, LanTransferStatus.ERROR)
             } }
         }
+        if (current.status == LanTransferStatus.STARTING && current.phoneReceiver) {
+            current = withTimeout(8_000L) { LanTransferController.state.first { it.status != LanTransferStatus.STARTING } }
+        }
+        if (current.status == LanTransferStatus.ERROR) error(current.message ?: "Gavimo sesijos paleisti nepavyko")
         require(current.status == LanTransferStatus.RUNNING && current.protocol == LanTransferProtocol.WEB &&
             current.phoneReceiver && !current.readOnly && current.rootPath == root) { "Pirmiausia sustabdykite kitą bendrinimo sesiją" }
         val url = java.net.URI(requireNotNull(current.url))
@@ -698,7 +697,8 @@ class NearbyTransferService : Service() {
             })
         if (rememberSession) {
             NearbyChatController.beginSession(pairing)
-            NearbyTransferController.connection.remember(pairing, result.cookie, result.expires)
+            NearbyTransferController.connection.remember(pairing, result.cookie, result.expires,
+                supportsProfile = result.profileSupported && group.status == NearbyGroupStatus.IDLE)
             NearbyTransferController.connection.setQueueSupported(pairing, result.queue)
             NearbyTransferController.connection.setConcurrentUploads(pairing, result.concurrency)
             NearbyTransferController.connection.setCapacity(pairing, result.capacity)
@@ -707,7 +707,17 @@ class NearbyTransferService : Service() {
     }
 
     private fun announceReturnPeer(pairing: NearbyPairing, cookie: String, returnPairing: NearbyPairing) {
+        val exchange = NearbyGroupController.state.value.status == NearbyGroupStatus.IDLE &&
+            NearbyTransferController.connection.supportsProfile(pairing, cookie)
         val request = Request.Builder().url("${pairing.endpoint}/nearby/peer")
+            .apply {
+                if (exchange) {
+                    header(NearbyProfilePhoto.VERSION, "1")
+                    (application as com.affilemanager.app.AFFileManagerApplication).graph.uiPreferences.outgoingPhoto?.let {
+                        header(NearbyProfilePhoto.PHOTO, it.encoded)
+                    }
+                }
+            }
             .header("Cookie", cookie).post(returnPairing.encoded().toRequestBody("text/plain".toMediaType())).build()
         val call = NearbyTls.client(client, pairing.code).newCall(request)
         if (request.url.encodedPath != "/upload") call.timeout().timeout(15, TimeUnit.SECONDS)
@@ -716,6 +726,9 @@ class NearbyTransferService : Service() {
             checkSessionResponse(pairing, response.code)
             // Previous AF versions remain usable for one-way transfers.
             require(response.isSuccessful || response.code == 404) { "Gavimo sesija nepatvirtinta" }
+            if (exchange && response.isSuccessful && response.header(NearbyProfilePhoto.VERSION) == "1") {
+                NearbyTransferHistoryController.updatePeerPhoto(pairing, response.header(NearbyProfilePhoto.PHOTO))
+            }
         }
     }
 

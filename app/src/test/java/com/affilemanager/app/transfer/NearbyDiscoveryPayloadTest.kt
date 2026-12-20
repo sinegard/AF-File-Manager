@@ -7,6 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NearbyDiscoveryPayloadTest {
+    @Test fun matchingDirectAdvertisementTakesPriorityOverTheHomeWifiAddress() {
+        val host = NearbyPairing.create("192.168.49.1", 8088, "12345678." + "A".repeat(43), "Phone")
+        val attributes = NearbyDiscoveryPayload.attributes(host, "Phone", "Android")
+        fun resolve(owner: String?) = NearbyDiscoveryPayload.decode("AF", host.port, "192.168.0.5", attributes, owner)
+        assertEquals(host.host, resolve(host.host)?.host)
+        assertEquals("192.168.0.5", resolve(null)?.host)
+        assertEquals("192.168.0.5", resolve("10.0.0.1")?.host)
+    }
+
     @Test fun nonAsciiServiceLabelsFitTheDnsLimitWithoutBreakingUnicode() {
         for (name in listOf("新".repeat(40), "😀".repeat(30), "p".repeat(39) + "😀", "Phone")) {
             val label = NearbyDiscoveryPayload.serviceLabel(name)

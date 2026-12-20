@@ -21,7 +21,15 @@ data class NearbyDiscoveredDevice(
     val groupName: String? = null,
 ) {
     /** Discovery supplies an address, never a fabricated or broadcast credential. */
-    fun withPrivateCode(code: String): NearbyPairing = NearbyPairing.create(host, port, code, receiverName)
+    fun withPrivateCode(code: String): NearbyPairing {
+        if (!code.trimStart().startsWith("${NearbyPairing.SCHEME}://")) {
+            return NearbyPairing.create(host, port, code, receiverName)
+        }
+        val invite = NearbyScan.parse(code)
+        require(invite.pairing.host == host && invite.pairing.port == port &&
+            (groupName != null) == (invite.group != null)) { "Netinkamas susiejimo kodas" }
+        return invite.pairing
+    }
 }
 
 data class NearbyDiscoveryState(
@@ -55,13 +63,16 @@ internal object NearbyDiscoveryPayload {
         port: Int,
         resolvedHost: String?,
         attributes: Map<String, ByteArray>,
+        directOwner: String? = null,
     ): NearbyDiscoveredDevice? = runCatching {
         require(text(attributes, "v") == "3" && attributes.size <= 8 &&
             attributes.keys.none { it.lowercase() in setOf("code", "cookie", "token", "password", "pairing") }) { "Nepalaikoma radimo versija" }
         val receiver = clean(text(attributes, "name"), NearbyPairing.MAX_NAME_LENGTH)
         val device = clean(text(attributes, "device"), NearbyPairing.MAX_NAME_LENGTH)
         val advertisedHost = text(attributes, "host")
-        val host = sequenceOf(resolvedHost, advertisedHost)
+        // A multi-homed phone can be resolved on its home Wi-Fi even though
+        // its AF listener is bound only to the current Direct group.
+        val host = sequenceOf(advertisedHost.takeIf { it == directOwner }, resolvedHost, advertisedHost)
             .filterNotNull()
             .firstOrNull(NearbyPairing::isPrivateIpv4)
             ?: error("Privatus gavėjo adresas nerastas")
@@ -244,6 +255,9 @@ class NearbyDeviceDiscovery(context: Context) : Closeable {
                     port = info.port,
                     resolvedHost = info.host?.hostAddress,
                     attributes = info.attributes,
+                    directOwner = WifiDirectController.state.value.let { wifi ->
+                        wifi.groupOwnerAddress.takeIf { wifi.status == WifiDirectStatus.CONNECTED && !wifi.isGroupOwner }
+                    },
                 )?.let { device ->
                     val updated = (mutableState.value.devices.filterNot { it.serviceName == device.serviceName } + device)
                         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.receiverName })

@@ -24,6 +24,48 @@ import java.io.File
 import java.util.Locale
 
 class NearbySenderConsentUiTest {
+    @Test fun scanShowsOnlyTheTargetAndWaitsForAnExplicitTap() {
+        val pair = NearbyPairing.create("192.168.49.1", 8443, "testonly." + "A".repeat(43), "Owned receiver")
+        val scan = NearbyScan.parse(pair.encoded())
+        var accepted = 0
+        var cancelled = 0
+        compose.setContent {
+            MaterialTheme { NearbyScanDialog(scan, "Prisijungti", true, { cancelled++ }) { accepted++ } }
+        }
+        compose.onNodeWithText("Owned receiver").assertIsDisplayed()
+        compose.onNodeWithText(pair.code, substring = true).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, accepted) }
+        compose.onNodeWithTag("nearby_qr_connect").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(1, accepted); assertEquals(0, cancelled) }
+    }
+
+    @Test fun directGroupScanDoesNotStartWifiOnOpenOrShowPrivateCredentials() {
+        val host = NearbyPairing.create("192.168.49.1", 8443, "testonly." + "A".repeat(43))
+        val group = NearbyGroupInvite(host, "Test group")
+        val link = NearbyDirectLink.fresh()
+        val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
+        val capture = File.createTempFile("af-direct-test", ".png", app.cacheDir)
+        val rendered = NearbyQrCode.create(link.displayPayload(group.encoded()))
+        val scan = try {
+            capture.outputStream().use { check(rendered.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+            NearbyScan.parse(NearbyQrCode.decode(capture))
+        } finally {
+            rendered.recycle()
+            check(capture.delete())
+        }
+        assertTrue(scan.link?.passphrase == link.passphrase)
+        assertEquals(group, scan.group)
+        val before = WifiDirectController.state.value
+        compose.setContent { MaterialTheme {
+            NearbyScanDialog(scan, "Prisijungti", true, {}) { error("Scan alone does not grant consent") }
+        } }
+        compose.onNodeWithText("Test group").assertIsDisplayed()
+        compose.onNodeWithText(link.passphrase, substring = true).assertDoesNotExist()
+        compose.onNodeWithText(host.code, substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("nearby_qr_connect").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(before, WifiDirectController.state.value) }
+    }
+
     @get:Rule val compose = createComposeRule()
     private val request = NearbySenderRequest("local-decision-id", "Owned sender with a deliberately long device name for layout", "192.168.1.20")
     private val state = LanTransferState(status = LanTransferStatus.RUNNING, phoneReceiver = true,

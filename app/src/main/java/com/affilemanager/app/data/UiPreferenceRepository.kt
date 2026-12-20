@@ -9,6 +9,7 @@ import com.affilemanager.app.operations.TransferVerification
 import com.affilemanager.app.transfer.LanTransferProtocol
 import com.affilemanager.app.transfer.LanSessionDuration
 import com.affilemanager.app.transfer.NearbyGroupInvite
+import com.affilemanager.app.transfer.NearbyProfilePhoto
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,6 +32,7 @@ data class ShareScreenPreferences(
     val hideOwnGroupRow: Boolean = false,
     val nearbyConcurrentUploads: Int = 1,
     val nearbyTypePaths: Map<EntryKind, String> = emptyMap(),
+    val publicPhoto: NearbyProfilePhoto? = null,
 ) {
     fun withNearbyReceivePath(path: String): ShareScreenPreferences = copy(
         nearbyReceivePath = path,
@@ -75,6 +77,8 @@ data class RecentViewPreferences(
 
 /** Persists non-secret screen choices. Temporary passwords and pairing codes never enter this store. */
 class UiPreferenceRepository(context: Context) {
+    // Both services see consent changes immediately, before the queued preferences write.
+    @Volatile internal var outgoingPhoto: NearbyProfilePhoto? = null
     private val preferences = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val ownFiles = "content://${context.packageName}.files/"
 
@@ -103,6 +107,7 @@ class UiPreferenceRepository(context: Context) {
                     (0 until history.length()).map { index -> history.optString(index) }
                 }.orEmpty(),
                 receiverAvatarUri = avatarUri(json.optString("receiverAvatarUri")),
+                publicPhoto = NearbyProfilePhoto.restore(json.optString("publicPhotoV1")),
                 groupAvatarUri = avatarUri(json.optString("groupAvatarUri")),
                 hideOwnGroupRow = json.optBoolean("hideOwnGroupRow", false),
                 nearbyConcurrentUploads = json.optInt("nearbyConcurrentUploads", 1),
@@ -125,6 +130,7 @@ class UiPreferenceRepository(context: Context) {
             .put("nearbyReceivePath", normalized.nearbyReceivePath)
             .put("nearbyPathHistory", JSONArray(normalized.nearbyPathHistory))
             .put("receiverAvatarUri", normalized.receiverAvatarUri)
+            .put("publicPhotoV1", normalized.publicPhoto?.encoded)
             .put("groupAvatarUri", normalized.groupAvatarUri)
             .put("hideOwnGroupRow", normalized.hideOwnGroupRow)
             .put("nearbyConcurrentUploads", normalized.nearbyConcurrentUploads)
@@ -312,6 +318,9 @@ internal object UiPreferenceRules {
                 .map { cleanSingleLine(it, MAX_PATH_LENGTH) }
                 .filter(String::isNotBlank).distinct().take(6).toList(),
             receiverAvatarUri = value.receiverAvatarUri.takeIf { it.startsWith("content://") && it.length <= 2_048 }.orEmpty(),
+            publicPhoto = value.publicPhoto.takeIf {
+                value.receiverAvatarUri.startsWith("content://") && value.receiverAvatarUri.length <= 2_048
+            },
             groupAvatarUri = value.groupAvatarUri.takeIf { it.startsWith("content://") && it.length <= 2_048 }.orEmpty(),
             nearbyConcurrentUploads = value.nearbyConcurrentUploads.coerceIn(1, 5),
             nearbyTypePaths = value.nearbyTypePaths.filterKeys { it in setOf(EntryKind.IMAGE, EntryKind.VIDEO, EntryKind.AUDIO, EntryKind.DOCUMENT, EntryKind.ARCHIVE, EntryKind.APK) }

@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 
 /** History owns the thumbnail, never a gallery URI or the full original image. */
 internal object NearbyHistoryAvatar {
+    const val EDGE = 72
     fun fromBanner(bytes: ByteArray): ByteArray? {
         val bitmap = NearbyGroupBanner.decode(bytes, highQuality = true)
         return try { thumbnail(bitmap) } finally { bitmap.recycle() }
@@ -14,7 +15,7 @@ internal object NearbyHistoryAvatar {
     fun thumbnail(bitmap: Bitmap): ByteArray? {
         val size = minOf(bitmap.width, bitmap.height)
         val crop = Bitmap.createBitmap(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size)
-        val small = crop.scale(72, 72)
+        val small = crop.scale(EDGE, EDGE)
         try {
             val stream = ByteArrayOutputStream()
             for (quality in listOf(85, 65, 40)) {
