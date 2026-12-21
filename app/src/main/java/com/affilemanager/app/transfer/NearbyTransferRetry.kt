@@ -8,7 +8,8 @@ internal enum class NearbyUploadRecovery { COMPLETE, RETRY, CANCEL, WAIT, FAIL }
 /** Bounded recovery policy for an upload whose receiver keeps authoritative batch state. */
 internal object NearbyTransferRetry {
     const val MAX_ATTEMPTS = 3
-    const val MAX_STATUS_CHECKS = 100
+    const val MAX_STATUS_CHECKS = 150
+    const val FINAL_SAVE_MILLIS = NEARBY_DECISION_MILLIS + 30_000L
     const val RECOVERY_TIMEOUT_MILLIS = 135_000L
     const val UNAVAILABLE_TIMEOUT_MILLIS = 15_000L
 
@@ -40,10 +41,17 @@ internal object NearbyTransferRetry {
 /** Monotonic hard deadline; a missing status must never authorise replaying an upload. */
 internal class NearbyRecoveryWindow(private val startedAtMillis: Long) {
     private var lastAvailableAtMillis = startedAtMillis
-    fun observe(nowMillis: Long, available: Boolean) { if (available) lastAvailableAtMillis = nowMillis }
+    private var budget = NearbyTransferRetry.RECOVERY_TIMEOUT_MILLIS
+    fun observe(nowMillis: Long, available: Boolean, awaitingSave: Boolean = false) {
+        if (!available || expired(nowMillis)) return
+        lastAvailableAtMillis = nowMillis
+        // A lost upload response may leave the receiver waiting for a local rename.
+        // Never restart the clock or treat a full byte count as a committed file.
+        if (awaitingSave) budget = NearbyTransferRetry.FINAL_SAVE_MILLIS
+    }
     fun remainingMillis(nowMillis: Long): Long =
         minOf(
-            NearbyTransferRetry.RECOVERY_TIMEOUT_MILLIS - (nowMillis - startedAtMillis).coerceAtLeast(0L),
+            budget - (nowMillis - startedAtMillis).coerceAtLeast(0L),
             NearbyTransferRetry.UNAVAILABLE_TIMEOUT_MILLIS - (nowMillis - lastAvailableAtMillis).coerceAtLeast(0L),
         ).coerceAtLeast(0L)
     fun expired(nowMillis: Long): Boolean = remainingMillis(nowMillis) == 0L

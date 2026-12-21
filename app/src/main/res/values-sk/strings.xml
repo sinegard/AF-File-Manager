@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">vyťažené</string>
     <string name="close">Zavrieť</string>
     <string name="stop">Zastaviť</string>
+    <string name="nearby_remember_password">Zapamätať heslo</string>
+    <string name="nearby_receive_tile">AF · Prijať</string>
+    <string name="nearby_find_devices">AF · Zariadenia v okolí</string>
+    <string name="nearby_open_file">AF · Otvoriť</string>
 </resources>

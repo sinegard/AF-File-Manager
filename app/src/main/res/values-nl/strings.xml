@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">geproduceerd</string>
     <string name="close">Sluiten</string>
     <string name="stop">Stoppen</string>
+    <string name="nearby_remember_password">Wachtwoord onthouden</string>
+    <string name="nearby_receive_tile">AF · Ontvangen</string>
+    <string name="nearby_find_devices">AF · Apparaten in de buurt</string>
+    <string name="nearby_open_file">AF · Openen</string>
 </resources>

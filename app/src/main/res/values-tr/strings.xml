@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">Çıkartılmış</string>
     <string name="close">Kapat</string>
     <string name="stop">Durdur</string>
+    <string name="nearby_remember_password">Parolayı hatırla</string>
+    <string name="nearby_receive_tile">AF · Al</string>
+    <string name="nearby_find_devices">AF · Yakındaki cihazlar</string>
+    <string name="nearby_open_file">AF · Aç</string>
 </resources>

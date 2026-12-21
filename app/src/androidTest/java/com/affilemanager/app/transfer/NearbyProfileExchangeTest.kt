@@ -19,6 +19,20 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
 class NearbyProfileExchangeTest {
+    @Test fun androidParsesSessionDatesWithNonLatinDigitsAndAt2050Boundary() {
+        val before = Locale.getDefault(Locale.Category.FORMAT)
+        val now = java.time.Instant.parse("2049-12-17T12:34:56Z").toEpochMilli()
+        try {
+            for (tag in listOf("ar-EG-u-nu-arab", "fa-IR", "th-TH-u-ca-buddhist", "bn-BD", "en-US")) {
+                Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag(tag))
+                val cert = nearbySessionCertificate("192.168.49.1", now).certificate
+                cert.verify(cert.publicKey)
+                assertEquals(tag, now - 86_400_000L, cert.notBefore.time)
+                assertEquals(tag, now + 30L * 86_400_000L, cert.notAfter.time)
+            }
+        } finally { Locale.setDefault(Locale.Category.FORMAT, before) }
+    }
+
     private val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
     private val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
         .first { it is Inet4Address && it.isSiteLocalAddress }
@@ -91,7 +105,7 @@ class NearbyProfileExchangeTest {
                 val peer = NearbyPairing.create(session.address, session.port, session.code)
                 val base = OkHttpClient()
                 val client = NearbyTls.client(base, session.code)
-                fun exchange(cookie: String?, modern: Boolean, expected: Int): String? {
+                fun exchange(cookie: String?, modern: Boolean, expected: Int, advertised: NearbyPairing = peer): String? {
                     val req = Request.Builder().url("${peer.endpoint}/nearby/peer")
                         .apply {
                             cookie?.let { header("Cookie", it) }
@@ -99,7 +113,7 @@ class NearbyProfileExchangeTest {
                                 header(NearbyProfilePhoto.VERSION, "1")
                                 header(NearbyProfilePhoto.PHOTO, incoming.encoded)
                             }
-                        }.post(peer.encoded().toRequestBody()).build()
+                        }.post(advertised.encoded().toRequestBody()).build()
                     return client.newCall(req).execute().use {
                         assertEquals(expected, it.code)
                         it.header(NearbyProfilePhoto.PHOTO)
@@ -111,6 +125,10 @@ class NearbyProfileExchangeTest {
                     assertTrue(host.decideNearbySender(host.pendingNearbySenders().single().id, true))
                 })
                 assertEquals(!group, accepted.profileSupported)
+                // Sender approval must not let a peer advertise another device's address.
+                val otherHost = if (peer.host == "10.0.2.15") "10.0.2.16" else "10.0.2.15"
+                assertNull(exchange(accepted.cookie, true, 400, peer.copy(host = otherHost)))
+                assertNull(observed.get())
                 assertNull(exchange(accepted.cookie, false, 200))
                 assertNull(observed.get())
                 val remote = exchange(accepted.cookie, true, 200)

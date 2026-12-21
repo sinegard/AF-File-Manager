@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">được chiết xuất</string>
     <string name="close">Đóng</string>
     <string name="stop">Ngừng</string>
+    <string name="nearby_remember_password">Ghi nhớ mật khẩu</string>
+    <string name="nearby_receive_tile">AF · Nhận</string>
+    <string name="nearby_find_devices">AF · Thiết bị ở gần</string>
+    <string name="nearby_open_file">AF · Mở</string>
 </resources>

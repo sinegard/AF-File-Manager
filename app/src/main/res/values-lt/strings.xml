@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">išpakuota</string>
     <string name="close">Uždaryti</string>
     <string name="stop">Sustabdyti</string>
+    <string name="nearby_remember_password">Įsiminti slaptažodį</string>
+    <string name="nearby_receive_tile">AF · Gauti</string>
+    <string name="nearby_find_devices">AF · Netoliese esantys įrenginiai</string>
+    <string name="nearby_open_file">AF · Atidaryti failą</string>
 </resources>

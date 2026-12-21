@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">utvunnad</string>
     <string name="close">Stäng</string>
     <string name="stop">Avbryt</string>
+    <string name="nearby_remember_password">Kom ihåg lösenord</string>
+    <string name="nearby_receive_tile">AF · Ta emot</string>
+    <string name="nearby_find_devices">AF · Enheter i närheten</string>
+    <string name="nearby_open_file">AF · Öppna</string>
 </resources>

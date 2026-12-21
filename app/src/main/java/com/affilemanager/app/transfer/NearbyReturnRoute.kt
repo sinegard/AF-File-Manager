@@ -15,6 +15,9 @@ internal object NearbyReturnRoute {
     fun select(host: String, routed: String?, interfaces: List<Interface>, directOwner: String?): String? {
         if (!NearbyPairing.isPrivateIpv4(host)) return null
         val local = interfaces.filter { NearbyPairing.isPrivateIpv4(it.ip) }
+        // Two instances on one device can share a subnet across Wi-Fi and Ethernet.
+        // For a local destination the socket's source is the destination itself.
+        if (directOwner != host && routed == host && local.any { it.ip == host && !it.direct }) return host
         val matching = local.filter {
             it.ip != host && it.prefix in 1..30 &&
                 ((bits(it.ip) xor bits(host)) ushr (32 - it.prefix)) == 0

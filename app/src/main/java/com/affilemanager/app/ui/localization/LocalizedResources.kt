@@ -5,6 +5,19 @@ import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+
+/** Dialogs and previews may have a newer AF language than their underlying Android window. */
+@Composable
+internal fun interfaceString(@StringRes resource: Int): String {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val localized = remember(context, configuration) { context.createConfigurationContext(configuration) }
+    return localized.getString(resource)
+}
 
 /** Background contexts can precede an Activity or a framework configuration update. */
 fun Context.appLanguageContext(): Context {

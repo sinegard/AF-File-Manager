@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">निकाला गया</string>
     <string name="close">बंद करें</string>
     <string name="stop">बंद करें</string>
+    <string name="nearby_remember_password">पासवर्ड याद रखें</string>
+    <string name="nearby_receive_tile">AF · प्राप्त करें</string>
+    <string name="nearby_find_devices">AF · आस-पास के डिवाइस</string>
+    <string name="nearby_open_file">AF · खोलें</string>
 </resources>

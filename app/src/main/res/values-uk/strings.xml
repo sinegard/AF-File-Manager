@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">виведено</string>
     <string name="close">Закрити</string>
     <string name="stop">Зупинити</string>
+    <string name="nearby_remember_password">Запам’ятати пароль</string>
+    <string name="nearby_receive_tile">AF · Отримати</string>
+    <string name="nearby_find_devices">AF · Пристрої поблизу</string>
+    <string name="nearby_open_file">AF · Відкрити</string>
 </resources>

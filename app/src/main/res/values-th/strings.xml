@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">สร้าง</string>
     <string name="close">ปิด</string>
     <string name="stop">หยุด</string>
+    <string name="nearby_remember_password">จำรหัสผ่าน</string>
+    <string name="nearby_receive_tile">AF · รับ</string>
+    <string name="nearby_find_devices">AF · อุปกรณ์ใกล้เคียง</string>
+    <string name="nearby_open_file">AF · เปิด</string>
 </resources>

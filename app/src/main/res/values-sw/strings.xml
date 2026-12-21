@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">kuchukuliwa</string>
     <string name="close">Funga</string>
     <string name="stop">Simamisha</string>
+    <string name="nearby_remember_password">Kumbuka nenosiri</string>
+    <string name="nearby_receive_tile">AF · Pokea</string>
+    <string name="nearby_find_devices">AF · Vifaa vilivyo karibu</string>
+    <string name="nearby_open_file">AF · Fungua</string>
 </resources>

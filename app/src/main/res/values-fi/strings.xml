@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">valmistaa</string>
     <string name="close">Sulje</string>
     <string name="stop">Seis</string>
+    <string name="nearby_remember_password">Muista salasana</string>
+    <string name="nearby_receive_tile">AF · Vastaanota</string>
+    <string name="nearby_find_devices">AF · Lähellä olevat laitteet</string>
+    <string name="nearby_open_file">AF · Avaa</string>
 </resources>

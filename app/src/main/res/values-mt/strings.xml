@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">estratti</string>
     <string name="close">Qari</string>
     <string name="stop">Niftakru</string>
+    <string name="nearby_remember_password">Ftakar fil-password</string>
+    <string name="nearby_receive_tile">AF · Irċievi</string>
+    <string name="nearby_find_devices">AF · Apparati fil-qrib</string>
+    <string name="nearby_open_file">AF · Iftaħ</string>
 </resources>

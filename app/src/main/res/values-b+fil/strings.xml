@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">na nakuha</string>
     <string name="close">Malapit</string>
     <string name="stop">Tigil na</string>
+    <string name="nearby_remember_password">Tandaan ang password</string>
+    <string name="nearby_receive_tile">AF · Tumanggap</string>
+    <string name="nearby_find_devices">AF · Mga kalapit na device</string>
+    <string name="nearby_open_file">AF · Buksan</string>
 </resources>

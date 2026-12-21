@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">të nxjerrë</string>
     <string name="close">Mbyll</string>
     <string name="stop">Ndalo</string>
+    <string name="nearby_remember_password">Mbaj mend fjalëkalimin</string>
+    <string name="nearby_receive_tile">AF · Merr</string>
+    <string name="nearby_find_devices">AF · Pajisjet pranë</string>
+    <string name="nearby_open_file">AF · Hap</string>
 </resources>

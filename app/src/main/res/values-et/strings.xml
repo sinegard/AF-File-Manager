@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">välja toodetud</string>
     <string name="close">Sule</string>
     <string name="stop">Peata</string>
+    <string name="nearby_remember_password">Jäta parool meelde</string>
+    <string name="nearby_receive_tile">AF · Võta vastu</string>
+    <string name="nearby_find_devices">AF · Läheduses olevad seadmed</string>
+    <string name="nearby_open_file">AF · Ava</string>
 </resources>

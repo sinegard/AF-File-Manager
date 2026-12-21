@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">extraído</string>
     <string name="close">Pechar</string>
     <string name="stop">Deter</string>
+    <string name="nearby_remember_password">Lembrar o contrasinal</string>
+    <string name="nearby_receive_tile">AF · Recibir</string>
+    <string name="nearby_find_devices">AF · Dispositivos próximos</string>
+    <string name="nearby_open_file">AF · Abrir</string>
 </resources>

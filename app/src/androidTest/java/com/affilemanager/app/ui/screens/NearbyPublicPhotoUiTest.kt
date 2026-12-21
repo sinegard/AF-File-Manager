@@ -40,6 +40,81 @@ import java.util.Locale
 class NearbyPublicPhotoUiTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun rememberedReceiverPasswordIsOptInAndNotUsedForGroups() {
+        check(android.os.Build.MODEL.contains("sdk", true))
+        val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
+        val vault = app.graph.nearbyPasswords
+        val receive = com.affilemanager.app.transfer.NearbyPasswords.Use.RECEIVE
+        val group = com.affilemanager.app.transfer.NearbyPasswords.Use.GROUP
+        check(vault.read(receive) == null && vault.read(group) == null)
+        val store = androidx.lifecycle.ViewModelStore()
+        val vm = MainViewModel(app).also { store.put("password-test", it) }
+        val sample = java.util.UUID.randomUUID().toString()
+        fun node(tag: String) = compose.onNodeWithTag("nearby_$tag")
+        fun toggled(tag: String, on: Boolean) = compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("nearby_$tag") and (if (on) isOn() else isOff())).fetchSemanticsNodes().size == 1
+        }
+        fun ready(tag: String) = compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("nearby_$tag") and isEnabled()).fetchSemanticsNodes().size == 1
+        }
+        fun tapCheckbox(tag: String, to: Boolean) {
+            ready(tag)
+            // Text input starts a real IME resize outside the Compose test clock.
+            // Wait for the window and the scrolled control before injecting exactly one tap.
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.waitForIdle(300, 5_000)
+            val control = node(tag).performScrollTo()
+            automation.waitForIdle(300, 5_000)
+            control.assertIsDisplayed().assertIsEnabled()
+            if (to) control.assertIsOff() else control.assertIsOn()
+            control.performTouchInput { click() }
+            toggled(tag, to)
+            node("password_error").assertDoesNotExist()
+        }
+        try {
+            compose.setContent {
+                MaterialTheme {
+                    NearbyPhoneTransferCard(vm, app.cacheDir.path, LanTransferState(), receiverName = "Test",
+                        receiverAvatarUri = "", onReceiverNameChange = {},
+                        durationMinutes = 15, onDurationMinutesChange = {})
+                }
+            }
+            node("main_receive").performClick()
+            ready("receive_password")
+            node("remember_receive").assertIsOff().assertIsNotEnabled()
+            node("receive_password").performScrollTo().performTextInput(sample)
+            tapCheckbox("remember_receive", true)
+            ready("remember_receive")
+            node("remember_receive").assertIsOn()
+            assertTrue(vault.read(receive) == sample)
+            node("receive_close").performClick()
+            node("main_receive").performClick()
+            ready("remember_receive")
+            node("password_error").assertDoesNotExist()
+            assertTrue(vault.read(receive) == sample)
+            tapCheckbox("remember_receive", false)
+            ready("receive_password")
+            node("remember_receive").assertIsOff().assertIsNotEnabled()
+            assertNull(vault.read(receive))
+            node("receive_close").performClick()
+            node("group_button").performClick()
+            ready("group_password")
+            node("remember_group").assertIsOff().assertIsNotEnabled()
+            node("group_password").performScrollTo().performTextInput(sample)
+            tapCheckbox("remember_group", true)
+            ready("remember_group")
+            assertTrue(vault.read(group) == sample)
+            assertNull(vault.read(receive))
+            tapCheckbox("remember_group", false)
+            ready("group_password")
+            assertNull(vault.read(group))
+        } finally {
+            store.clear()
+            vault.forget(receive)
+            vault.forget(group)
+        }
+    }
+
     @Test fun reopeningHostWithUnavailablePhotoAndStaleResultsKeepsCurrentGroupPicture() {
         check(android.os.Build.MODEL.contains("sdk", true))
         val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
@@ -143,8 +218,17 @@ class NearbyPublicPhotoUiTest {
             assertNotNull(app.graph.uiPreferences.outgoingPhoto)
             for (lang in listOf("en", "lt", "ar", "de")) {
                 compose.runOnIdle { language.value = lang }
+                val resources = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
+                    setLocale(Locale.forLanguageTag(lang))
+                })
+                compose.onNodeWithTag("nearby_remember_receive").assertTextEquals(
+                    resources.getString(com.affilemanager.app.R.string.nearby_remember_password))
                 toggle.performScrollTo().assertIsDisplayed().assertIsOn()
                 compose.waitForIdle()
+                val slider = compose.onNodeWithTag("nearby_receive_concurrency").getUnclippedBoundsInRoot()
+                val consent = toggle.getUnclippedBoundsInRoot()
+                val start = compose.onNodeWithTag("nearby_receive_network").getUnclippedBoundsInRoot()
+                assertTrue(slider.bottom <= consent.top && consent.bottom <= start.top)
                 val frame = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
                 try {
                     File(uiAuditDirectory(app), "profile-$lang.png").outputStream().use {

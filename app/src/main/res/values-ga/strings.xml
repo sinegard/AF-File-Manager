@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">a tharraingt siar</string>
     <string name="close">Dlúth</string>
     <string name="stop">Stop</string>
+    <string name="nearby_remember_password">Cuimhnigh ar an bhfocal faire</string>
+    <string name="nearby_receive_tile">AF · Faigh</string>
+    <string name="nearby_find_devices">AF · Gléasanna in aice láimhe</string>
+    <string name="nearby_open_file">AF · Oscail</string>
 </resources>

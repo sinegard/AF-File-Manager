@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">εκχυλίσματα</string>
     <string name="close">Κλείσιμο</string>
     <string name="stop">Διακοπή</string>
+    <string name="nearby_remember_password">Απομνημόνευση κωδικού</string>
+    <string name="nearby_receive_tile">AF · Λήψη</string>
+    <string name="nearby_find_devices">AF · Κοντινές συσκευές</string>
+    <string name="nearby_open_file">AF · Άνοιγμα</string>
 </resources>

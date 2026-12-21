@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">გამოტანილი</string>
     <string name="close">დახურვა</string>
     <string name="stop">შეწყვეტა</string>
+    <string name="nearby_remember_password">პაროლის დამახსოვრება</string>
+    <string name="nearby_receive_tile">AF · მიღება</string>
+    <string name="nearby_find_devices">AF · ახლომდებარე მოწყობილობები</string>
+    <string name="nearby_open_file">AF · გახსნა</string>
 </resources>

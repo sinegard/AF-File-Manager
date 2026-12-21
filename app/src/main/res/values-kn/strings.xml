@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">ಹೊರತೆಗೆಯುವಿಕೆ</string>
     <string name="close">ಮುಚ್ಚಿ</string>
     <string name="stop">ನಿಲ್ಲಿಸಿ</string>
+    <string name="nearby_remember_password">ಪಾಸ್‌ವರ್ಡ್ ನೆನಪಿಡಿ</string>
+    <string name="nearby_receive_tile">AF · ಸ್ವೀಕರಿಸಿ</string>
+    <string name="nearby_find_devices">AF · ಹತ್ತಿರದ ಸಾಧನಗಳು</string>
+    <string name="nearby_open_file">AF · ತೆರೆಯಿರಿ</string>
 </resources>

@@ -23,8 +23,8 @@ public final class NearbyRuntimeVerifier {
             for (InetAddress candidate : Collections.list(iface.getInetAddresses()))
                 if (candidate instanceof Inet4Address && candidate.isSiteLocalAddress()) address = candidate;
         if (address == null) throw new AssertionError("No private emulator interface");
-        File root = new File(context.getCacheDir(), "optimized-nearby-" + UUID.randomUUID());
-        if (!root.mkdir()) throw new AssertionError("Fixture directory creation failed");
+        File root = new File(context.getCacheDir(), "shares/optimized-nearby-" + UUID.randomUUID());
+        if (!root.mkdirs()) throw new AssertionError("Fixture directory creation failed");
         File source = new File(root, "source.txt");
         byte[] expected = "AF private fixture bytes".getBytes(StandardCharsets.UTF_8);
         try (FileOutputStream output = new FileOutputStream(source)) { output.write(expected); }
@@ -35,7 +35,7 @@ public final class NearbyRuntimeVerifier {
         AtomicInteger acknowledged = new AtomicInteger();
         java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
         long[] busyStartedAt = {0};
-        NearbyTls.Listener listener = NearbyTestReceiverKt.fixtureListener(address, 2);
+        OwnedReceiver.TestListener listener = OwnedReceiver.testListener(address, 2);
         try (ServerSocket server = listener.getSocket()) {
             server.setSoTimeout(500);
             Thread receiver = new Thread(() -> {
@@ -502,9 +502,14 @@ public final class NearbyRuntimeVerifier {
         String prefix = context.getCacheDir().getCanonicalPath() + File.separator;
         String canonical = file.getCanonicalPath();
         if (!canonical.startsWith(prefix)) throw new AssertionError("Fixture must remain in private cache");
+        String[] parts = canonical.substring(prefix.length()).split("/");
+        String root;
+        if ("shares".equals(parts[0])) root = "app_cache_shares";
+        else if ("transfer-diagnostics".equals(parts[0])) root = "app_cache_diagnostics";
+        else throw new AssertionError("Fixture is not in an authorized FileProvider folder");
         android.net.Uri.Builder uri = new android.net.Uri.Builder().scheme("content")
-            .authority(context.getPackageName() + ".files").appendPath("app_cache");
-        for (String segment : canonical.substring(prefix.length()).split("/")) uri.appendPath(segment);
+            .authority(context.getPackageName() + ".files").appendPath(root);
+        for (int i = 1; i < parts.length; i++) uri.appendPath(parts[i]);
         return uri.build();
     }
     private static void clickTag(Instrumentation test, String id) throws Exception {

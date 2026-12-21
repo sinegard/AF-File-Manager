@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">útvinnslu</string>
     <string name="close">Loka</string>
     <string name="stop">Stöðva</string>
+    <string name="nearby_remember_password">Muna lykilorð</string>
+    <string name="nearby_receive_tile">AF · Taka á móti</string>
+    <string name="nearby_find_devices">AF · Tæki í nágrenninu</string>
+    <string name="nearby_open_file">AF · Opna</string>
 </resources>

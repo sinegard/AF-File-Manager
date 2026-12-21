@@ -146,6 +146,7 @@ class AppGraph(application: Application) {
     }
     val nearbySources by lazy { NearbySourcePreparer(application, fileCategories, nearbySourceReader) }
     val credentialVault = CredentialVault()
+    internal val nearbyPasswords by lazy { com.affilemanager.app.transfer.NearbyPasswords(application, credentialVault) }
     val appLock = AppLockRepository(application)
     val networkProfiles = NetworkProfileStore(application, credentialVault)
     val remoteClients = RemoteClientFactory()

@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">diekstrak</string>
     <string name="close">Tutup</string>
     <string name="stop">Berhenti</string>
+    <string name="nearby_remember_password">Ingat kata laluan</string>
+    <string name="nearby_receive_tile">AF · Terima</string>
+    <string name="nearby_find_devices">AF · Peranti berdekatan</string>
+    <string name="nearby_open_file">AF · Buka</string>
 </resources>

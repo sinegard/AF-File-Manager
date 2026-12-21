@@ -308,7 +308,8 @@ fun AFFileManagerApp(
         }
     }
 
-    LaunchedEffect(incomingViewRequest) {
+    LaunchedEffect(incomingViewRequest, unlocked) {
+        if (!unlocked) return@LaunchedEffect
         incomingViewRequest?.let { request ->
             viewModel.openExternalUri(request.uri, request.mimeType)
             onIncomingViewRequestConsumed()
@@ -460,9 +461,10 @@ fun AFFileManagerApp(
         }
     }
 
-    LaunchedEffect(incomingShareRequest) {
+    LaunchedEffect(incomingShareRequest, unlocked) {
+        if (!unlocked) return@LaunchedEffect
         incomingShareRequest?.let { request ->
-            viewModel.beginIncomingShare(request.uris, request.error)
+            viewModel.beginIncomingShare(request.uris, request.error, request.entry)
             onIncomingShareRequestConsumed()
         }
     }

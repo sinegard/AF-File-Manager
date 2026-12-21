@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">извлеченные</string>
     <string name="close">Закрыть</string>
     <string name="stop">Остановить</string>
+    <string name="nearby_remember_password">Запомнить пароль</string>
+    <string name="nearby_receive_tile">AF · Получить</string>
+    <string name="nearby_find_devices">AF · Устройства поблизости</string>
+    <string name="nearby_open_file">AF · Открыть</string>
 </resources>

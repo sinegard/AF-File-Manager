@@ -59,6 +59,29 @@ class NearbyFileConflictsTest {
         } finally { broker.close(); worker.shutdownNow() }
     }
 
+    @Test fun rejectedRenameAllowsAnotherNameWithoutReuploadOrOverwrite() {
+        val original = temp.newFile("movie.mp4").apply { writeText("old") }
+        val stage = temp.newFile("stage").apply { writeText("new") }
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            val result = worker.submit<File> {
+                request.publishLocal(LanReceiveDirectory.Local(temp.root, temp.root), stage, original.name) {
+                    if (it.name == "blocked.mp4") throw java.nio.file.AccessDeniedException(it.path)
+                    java.nio.file.Files.move(stage.toPath(), it.toPath())
+                }
+            }
+            val first = prompt()
+            assertTrue(first.decide(NearbyFileChoice.Rename("blocked.mp4")))
+            val retry = prompt(first)
+            assertFalse(retry.canReplace)
+            assertFalse(retry.decide(NearbyFileChoice.Overwrite))
+            assertTrue(retry.decide(NearbyFileChoice.Rename("kept.mp4")))
+            assertEquals("new", result.get(3, TimeUnit.SECONDS).readText())
+            assertEquals("old", original.readText())
+            assertFalse(File(temp.root, "blocked.mp4").exists())
+        } finally { broker.close(); worker.shutdownNow() }
+    }
+
     @Test fun providerRejectionWithoutMatchingFileOnlyOffersRename() {
         val worker = Executors.newSingleThreadExecutor()
         try {

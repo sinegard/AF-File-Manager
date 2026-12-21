@@ -8,6 +8,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.affilemanager.app.AFFileManagerApplication
 import com.affilemanager.app.model.EntryKind
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
@@ -22,6 +24,53 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 class NearbySaveFailureIsolationTest {
+    @Test fun renameAfterVideoUploadKeepsBothFilesIntact(): Unit = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
+        check(Build.MODEL.contains("sdk", ignoreCase = true))
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "nearby-rename-").toFile()
+        val receive = root.resolve("Files Sharing").apply { check(mkdir()) }
+        val source = root.resolve("clip.mp4").apply {
+            outputStream().use { out ->
+                val block = ByteArray(64_000) { (it * 17).toByte() }
+                repeat(62) { out.write(block) }
+                out.write(block, 0, 48_957)
+            }
+        }
+        val original = receive.resolve(source.name).apply { writeText("original") }
+        val current = NearbyFileConflicts()
+        val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+            .first { it is Inet4Address && it.isSiteLocalAddress }
+        var prepared: PreparedNearbyTransfer? = null
+        try {
+            NearbyTransferController.connection.clear()
+            NearbyTransferController.clearFinished()
+            LanHttpServer(receive, address, requireSenderApproval = true, fileConflicts = current).use { server ->
+                val session = server.startApprovedFixture()
+                val peer = NearbyPairing.create(session.address, session.port, session.code)
+                val selection = app.graph.nearbySources.prepareLocalPaths(listOf(source.absolutePath)).getOrThrow()
+                prepared = selection
+                NearbyTransferController.start(app, peer, selection)
+                val prompt = withTimeout(30_000) { current.current.filterNotNull().first() }
+                assertEquals("original", original.readText())
+                assertTrue(prompt.decide(NearbyFileChoice.Rename("clip (2).mp4")))
+                val result = withTimeout(30_000) {
+                    NearbyTransferController.state.first { it.status !in setOf(NearbyTransferStatus.STARTING, NearbyTransferStatus.RUNNING) }
+                }
+                assertEquals(NearbyTransferStatus.COMPLETED, result.status)
+                assertEquals("original", original.readText())
+                assertArrayEquals(digest(source), digest(receive.resolve("clip (2).mp4")))
+                assertEquals(2, receive.listFiles()!!.size)
+            }
+        } finally {
+            NearbyTransferController.cancel(app)
+            NearbyTransferController.connection.clear()
+            NearbyTransferController.clearFinished()
+            prepared?.let { app.graph.nearbySources.discard(it) }
+            check(root.canonicalFile.parentFile == app.cacheDir.canonicalFile && root.name.startsWith("nearby-rename-"))
+            check(root.deleteRecursively())
+        }
+    }
+
     @Test fun oneDeniedSaveDoesNotPreventLaterFiles() = exercise(parallelism = 1)
 
     @Test fun oneDeniedSaveDoesNotCancelIndependentParallelFiles() = exercise(parallelism = 3)

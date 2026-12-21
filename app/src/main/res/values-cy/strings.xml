@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">adennill</string>
     <string name="close">Yng nghyfwng</string>
     <string name="stop">Stop</string>
+    <string name="nearby_remember_password">Cofio cyfrinair</string>
+    <string name="nearby_receive_tile">AF · Derbyn</string>
+    <string name="nearby_find_devices">AF · Dyfeisiau cyfagos</string>
+    <string name="nearby_open_file">AF · Agor</string>
 </resources>

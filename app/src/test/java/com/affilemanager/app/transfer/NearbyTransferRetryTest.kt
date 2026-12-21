@@ -86,6 +86,19 @@ class NearbyTransferRetryTest {
             NearbySourceException(IOException("provider closed")), TransferFileStatus.FAILED, 1))
     }
 
+    @Test fun fullPayloadMayWaitForTheRenameButNeverRefreshesTheDeadline() {
+        val window = NearbyRecoveryWindow(0)
+        for (elapsed in 0L until NearbyTransferRetry.FINAL_SAVE_MILLIS step 2_000L) {
+            window.observe(elapsed, available = true, awaitingSave = true)
+            org.junit.Assert.assertFalse(window.expired(elapsed))
+        }
+        org.junit.Assert.assertTrue(window.expired(NearbyTransferRetry.FINAL_SAVE_MILLIS))
+        val lost = NearbyRecoveryWindow(0)
+        lost.observe(10, available = true, awaitingSave = true)
+        lost.observe(15_010, available = true, awaitingSave = true)
+        org.junit.Assert.assertTrue(lost.expired(15_010))
+    }
+
     @Test fun aBusyReceiverGetsItsReadDeadlineButCannotExtendTheHardBudget() {
         val window = NearbyRecoveryWindow(1_000)
         for (offset in 0L..130_000L step 2_000L) {

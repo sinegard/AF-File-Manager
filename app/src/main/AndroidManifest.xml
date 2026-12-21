@@ -132,6 +132,29 @@
 
         <!-- AF-owned explicit PendingIntents enter the same UI through a private component. -->
         <activity-alias android:name=".WidgetEntryActivity" android:targetActivity=".MainActivity" android:exported="false" />
+        <activity-alias android:name=".NearbyReceiveShortcut" android:targetActivity=".MainActivity" android:exported="false" />
+        <service android:name=".transfer.NearbyReceiveTile" android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:label="@string/nearby_receive_tile" android:icon="@android:drawable/stat_sys_download_done">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <activity-alias android:name=".NearbyDevicesShare" android:targetActivity=".MainActivity"
+            android:label="@string/nearby_find_devices" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".NearbyOpenShare" android:targetActivity=".MainActivity"
+            android:label="@string/nearby_open_file" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".widgets.AfWidgetConfigureActivity" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
         </activity>

@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">ekstrakts</string>
     <string name="close">Aizvērt</string>
     <string name="stop">Apturēt</string>
+    <string name="nearby_remember_password">Atcerēties paroli</string>
+    <string name="nearby_receive_tile">AF · Saņemt</string>
+    <string name="nearby_find_devices">AF · Tuvumā esošās ierīces</string>
+    <string name="nearby_open_file">AF · Atvērt</string>
 </resources>

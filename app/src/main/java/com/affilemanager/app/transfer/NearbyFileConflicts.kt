@@ -15,9 +15,11 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 
+internal const val NEARBY_DECISION_MILLIS = 4 * 60_000L
+
 /** Only the local, unlocked receiver can answer. No paths or decisions on the wire. */
 class NearbyFileConflicts internal constructor(
-    private val waitNanos: Long = TimeUnit.MINUTES.toNanos(4),
+    private val waitNanos: Long = TimeUnit.MILLISECONDS.toNanos(NEARBY_DECISION_MILLIS),
 ) {
     private val waiting = ArrayDeque<NearbyFilePrompt>()
     private val active = MutableStateFlow<NearbyFilePrompt?>(null)
@@ -204,13 +206,28 @@ class NearbySaveRequest internal constructor(
             } catch (_: java.io.IOException) { null }
             return NearbyExistingFile(id, before.size(), hash)
         }
+        var retriedRejectedName = false
         return publish(original, directory.path, ::inspect,
             { suggestReceivedName(it) { candidate -> Files.exists(File(directory, candidate).toPath(), NOFOLLOW_LINKS) } }) { name, replace ->
             checkStage()
             val target = File(directory, name)
             if (replace == null) {
                 if (Files.exists(target.toPath(), NOFOLLOW_LINKS)) throw FileAlreadyExistsException(name)
-                create(target)
+                try {
+                    create(target)
+                } catch (failure: java.nio.file.FileSystemException) {
+                    // Some shared-storage providers reject a particular media name even
+                    // with write access to its directory. Keep the upload for one more
+                    // explicit choice, but never retry an ambiguous/partial publication.
+                    if (failure is FileAlreadyExistsException || name == original || retriedRejectedName ||
+                        TransferFailure.classify(failure, TransferPhase.COMMIT) != TransferFailure.PERMISSION ||
+                        !directory.canWrite() || !Files.notExists(target.toPath(), NOFOLLOW_LINKS)) throw failure
+                    checkStage()
+                    retriedRejectedName = true
+                    throw FileAlreadyExistsException(name).apply {
+                        initCause(failure)
+                    }
+                }
             } else {
                 if (replace != inspect(name)) throw FileAlreadyExistsException(name)
                 checkStage()

@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">提取</string>
     <string name="close">关闭</string>
     <string name="stop">停止</string>
+    <string name="nearby_remember_password">记住密码</string>
+    <string name="nearby_receive_tile">AF · 接收</string>
+    <string name="nearby_find_devices">AF · 附近的设备</string>
+    <string name="nearby_open_file">AF · 打开</string>
 </resources>

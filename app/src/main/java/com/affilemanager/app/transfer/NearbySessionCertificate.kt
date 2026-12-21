@@ -3,7 +3,9 @@ package com.affilemanager.app.transfer
 import okhttp3.tls.HeldCertificate
 import org.bouncycastle.asn1.ASN1Integer
 import org.bouncycastle.asn1.DERBitString
+import org.bouncycastle.asn1.DERGeneralizedTime
 import org.bouncycastle.asn1.DERSequence
+import org.bouncycastle.asn1.DERUTCTime
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier
 import org.bouncycastle.asn1.x509.Extension
@@ -20,12 +22,24 @@ import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-// OkHttp 5.5.1's builder uses the default locale for DER UTCTime. Non-ASCII digits
-// make the certificate unreadable. Never change the process locale or install a provider.
+// Avoid a second, locale-dependent formatting pass on old Android providers.
+// X.509 requires ASCII UTC with seconds, and a four-digit year from 2050.
+private val utc = DateTimeFormatter.ofPattern("uuuuMMddHHmmss'Z'", Locale.ROOT)
+    .withDecimalStyle(DecimalStyle.STANDARD).withZone(ZoneOffset.UTC)
+
+private fun validityTime(millis: Long): Time {
+    val stamp = utc.format(Instant.ofEpochMilli(millis))
+    return if (stamp.take(4).toInt() in 1950..2049) Time(DERUTCTime(stamp.drop(2)))
+    else Time(DERGeneralizedTime(stamp))
+}
+
 internal fun nearbySessionCertificate(address: String, now: Long = System.currentTimeMillis()): HeldCertificate {
     val keys = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     val name = X500Name("CN=AF File Manager")
@@ -40,8 +54,8 @@ internal fun nearbySessionCertificate(address: String, now: Long = System.curren
         setSubject(name)
         setSubjectPublicKeyInfo(SubjectPublicKeyInfo.getInstance(keys.public.encoded))
         setValidity(Validity(
-            Time(Date(now - TimeUnit.DAYS.toMillis(1)), Locale.US),
-            Time(Date(now + TimeUnit.DAYS.toMillis(30)), Locale.US),
+            validityTime(now - TimeUnit.DAYS.toMillis(1)),
+            validityTime(now + TimeUnit.DAYS.toMillis(30)),
         ))
         setExtensions(extensions.generate())
     }.generateTBSCertificate()

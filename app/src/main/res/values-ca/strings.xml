@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">extractes</string>
     <string name="close">Tanca</string>
     <string name="stop">Atura</string>
+    <string name="nearby_remember_password">Recorda la contrasenya</string>
+    <string name="nearby_receive_tile">AF · Rep</string>
+    <string name="nearby_find_devices">AF · Dispositius propers</string>
+    <string name="nearby_open_file">AF · Obre</string>
 </resources>

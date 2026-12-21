@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">અર્ક</string>
     <string name="close">બંધ કરો</string>
     <string name="stop">રોકો</string>
+    <string name="nearby_remember_password">પાસવર્ડ યાદ રાખો</string>
+    <string name="nearby_receive_tile">AF · મેળવો</string>
+    <string name="nearby_find_devices">AF · નજીકના ઉપકરણો</string>
+    <string name="nearby_open_file">AF · ખોલો</string>
 </resources>

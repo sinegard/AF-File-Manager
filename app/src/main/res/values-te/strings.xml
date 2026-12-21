@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">సేకరించిన</string>
     <string name="close">మూసివేయండి</string>
     <string name="stop">ఆపివేయి</string>
+    <string name="nearby_remember_password">పాస్‌వర్డ్‌ను గుర్తుంచుకోండి</string>
+    <string name="nearby_receive_tile">AF · స్వీకరించు</string>
+    <string name="nearby_find_devices">AF · సమీప పరికరాలు</string>
+    <string name="nearby_open_file">AF · తెరవండి</string>
 </resources>

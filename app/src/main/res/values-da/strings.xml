@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">udvindt</string>
     <string name="close">Luk</string>
     <string name="stop">Stop</string>
+    <string name="nearby_remember_password">Husk adgangskoden</string>
+    <string name="nearby_receive_tile">AF · Modtag</string>
+    <string name="nearby_find_devices">AF · Enheder i nærheden</string>
+    <string name="nearby_open_file">AF · Åbn</string>
 </resources>

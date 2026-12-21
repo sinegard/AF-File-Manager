@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">izvodljeni</string>
     <string name="close">Zatvori</string>
     <string name="stop">Zaustavi</string>
+    <string name="nearby_remember_password">Zapamti lozinku</string>
+    <string name="nearby_receive_tile">AF · Primi</string>
+    <string name="nearby_find_devices">AF · Uređaji u blizini</string>
+    <string name="nearby_open_file">AF · Otvori</string>
 </resources>

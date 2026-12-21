@@ -282,6 +282,7 @@ data class AnalysisUiState(
 data class IncomingShareUiState(
     val requestId: Long,
     val uris: List<Uri>,
+    val entry: com.affilemanager.app.transfer.NearbyEntry = com.affilemanager.app.transfer.NearbyEntry.SEND,
 )
 
 data class DeviceCleanupUiState(
@@ -1755,8 +1756,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { message("Išvaizdos nustatymo išsaugoti nepavyko", true) }
     }
 
-    fun beginIncomingShare(uris: List<Uri>, error: String? = null) {
+    fun beginIncomingShare(uris: List<Uri>, error: String? = null,
+        entry: com.affilemanager.app.transfer.NearbyEntry = com.affilemanager.app.transfer.NearbyEntry.SEND) {
         if (error != null) { message(error, true); return }
+        if (entry == com.affilemanager.app.transfer.NearbyEntry.RECEIVE) {
+            if (uris.isNotEmpty()) return
+            _section.value = AppSection.SHARE
+            _incomingShare.value = IncomingShareUiState(System.nanoTime(), emptyList(), entry)
+            return
+        }
         val accepted = try {
             com.affilemanager.app.core.ExternalShareRules.collect(uris.asSequence(), Uri::toString) {
                 it.scheme in setOf("content", "file")
@@ -1767,7 +1775,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (accepted.isEmpty()) return
         _section.value = AppSection.SHARE
-        _incomingShare.value = IncomingShareUiState(System.nanoTime(), accepted)
+        _incomingShare.value = IncomingShareUiState(System.nanoTime(), accepted, entry)
     }
 
     fun consumeIncomingShare(requestId: Long) {

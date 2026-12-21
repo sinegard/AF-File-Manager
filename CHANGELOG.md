@@ -2,6 +2,15 @@
 
 This file records the user-visible changes in AF File Manager releases.
 
+## [0.54.0] - 2026-12-21
+
+- Add the AF Receive tile to Quick Settings to start Wi-Fi Direct reception. You still decide who can send you files.
+- From the Android share menu, find nearby devices, open a file in AF or use the usual phone-to-phone transfer screen.
+- You can now remember a password you enter for receiving files or hosting a group. The two settings are separate. Uncheck the box to forget a password.
+- AF handles transfers more reliably when a device has more than one network address. It also gives the receiver more time to resolve a name conflict after the last byte arrives.
+- Large transfers use less buffering. We also improved certificate compatibility on older Android versions.
+- The option to share your profile photo is now just below the slider for simultaneous transfers.
+
 ## [0.53.0] - 2026-12-20
 
 - If a file with the same name is already in your receiving folder, you can edit the suggested name, replace the existing file or skip it. The rest of the transfer can continue.

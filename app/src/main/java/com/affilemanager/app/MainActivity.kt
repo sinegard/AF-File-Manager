@@ -1,5 +1,8 @@
 package com.affilemanager.app
 
+import com.affilemanager.app.transfer.NearbyEntry
+import com.affilemanager.app.transfer.NearbyShortcuts
+
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -28,7 +31,10 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 data class IncomingViewRequest(val uri: Uri, val mimeType: String?)
-data class IncomingShareRequest(val uris: List<Uri>, val mimeType: String?, val error: String? = null)
+data class IncomingShareRequest(
+    val uris: List<Uri>, val mimeType: String?, val error: String? = null,
+    val entry: NearbyEntry = NearbyEntry.SEND,
+)
 
 class MainActivity : AppCompatActivity() {
     private val pendingViewRequest = mutableStateOf<IncomingViewRequest?>(null)
@@ -52,7 +58,9 @@ class MainActivity : AppCompatActivity() {
         AppLanguageManager.ensureEnglishDefault(this)
         super.onCreate(savedInstanceState)
         pendingViewRequest.value = intent.toIncomingViewRequest()
-        pendingShareRequest.value = intent.toIncomingShareRequest()
+        pendingShareRequest.value = intent.toIncomingShareRequest()?.takeUnless {
+            savedInstanceState != null && it.entry == NearbyEntry.RECEIVE
+        }
         pendingBenchmarkRequest.value = intent.toBenchmarkRequest()
         pendingWidgetRequest.value = com.affilemanager.app.widgets.AfWidgetProvider.request(this, intent)
         pendingStorageRefresh.value = intent.action in storageChangeActions
@@ -113,9 +121,15 @@ class MainActivity : AppCompatActivity() {
                     AFFileManagerApp(
                         viewModel = mainViewModel,
                         incomingViewRequest = pendingViewRequest.value,
-                        onIncomingViewRequestConsumed = { pendingViewRequest.value = null },
+                        onIncomingViewRequestConsumed = {
+                            pendingViewRequest.value = null
+                            clearNearbyShortcut()
+                        },
                         incomingShareRequest = pendingShareRequest.value,
-                        onIncomingShareRequestConsumed = { pendingShareRequest.value = null },
+                        onIncomingShareRequestConsumed = {
+                            pendingShareRequest.value = null
+                            clearNearbyShortcut()
+                        },
                         widgetRequest = pendingWidgetRequest.value,
                         onWidgetRequestConsumed = {
                             pendingWidgetRequest.value = null
@@ -126,6 +140,14 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun clearNearbyShortcut() {
+        // A one-shot shortcut must not restart a receiver or repeat discovery on recreation.
+        when (intent.component?.className) {
+            NearbyShortcuts.OPEN, NearbyShortcuts.DISCOVER, NearbyShortcuts.RECEIVE ->
+                intent = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
         }
     }
 
@@ -177,6 +199,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun Intent.toIncomingViewRequest(): IncomingViewRequest? {
+        if (component?.className == NearbyShortcuts.OPEN && action == Intent.ACTION_SEND) {
+            val shared = androidx.core.content.IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
+                ?: clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri ?: data
+            return shared?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }?.let { IncomingViewRequest(it, type) }
+        }
         if (action !in setOf(Intent.ACTION_VIEW, Intent.ACTION_EDIT)) return null
         val viewUri = data ?: return null
         if (viewUri.scheme !in setOf("content", "file")) return null
@@ -185,7 +212,12 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("DEPRECATION")
     private fun Intent.toIncomingShareRequest(): IncomingShareRequest? {
+        if (NearbyShortcuts.fromTile(this@MainActivity, this)) {
+            return IncomingShareRequest(emptyList(), null, entry = NearbyEntry.RECEIVE)
+        }
+        if (component?.className == NearbyShortcuts.OPEN) return null
         if (action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return null
+        val discover = component?.className == NearbyShortcuts.DISCOVER
         val candidates = sequence {
             if (action == Intent.ACTION_SEND) {
                 (getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)?.let { yield(it) }
@@ -199,9 +231,11 @@ class MainActivity : AppCompatActivity() {
         }
         return try {
             val accepted = com.affilemanager.app.core.ExternalShareRules.collect(candidates, Uri::toString) {
-                it.scheme in setOf(ContentResolver.SCHEME_CONTENT, ContentResolver.SCHEME_FILE)
+                it.scheme == ContentResolver.SCHEME_CONTENT || (!discover && it.scheme == ContentResolver.SCHEME_FILE)
             }
-            accepted.takeIf(List<Uri>::isNotEmpty)?.let { IncomingShareRequest(it, type) }
+            accepted.takeIf(List<Uri>::isNotEmpty)?.let {
+                IncomingShareRequest(it, type, entry = if (discover) NearbyEntry.DISCOVER else NearbyEntry.SEND)
+            }
         } catch (failure: IllegalArgumentException) {
             IncomingShareRequest(emptyList(), type, failure.message)
         }

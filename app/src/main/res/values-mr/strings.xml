@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">काढलेले</string>
     <string name="close">बंद करा</string>
     <string name="stop">थांबा</string>
+    <string name="nearby_remember_password">पासवर्ड लक्षात ठेवा</string>
+    <string name="nearby_receive_tile">AF · प्राप्त करा</string>
+    <string name="nearby_find_devices">AF · जवळपासची उपकरणे</string>
+    <string name="nearby_open_file">AF · उघडा</string>
 </resources>

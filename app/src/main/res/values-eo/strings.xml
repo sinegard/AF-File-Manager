@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">eltirita</string>
     <string name="close">Proksima</string>
     <string name="stop">Ĉesu!</string>
+    <string name="nearby_remember_password">Memori pasvorton</string>
+    <string name="nearby_receive_tile">AF · Ricevi</string>
+    <string name="nearby_find_devices">AF · Proksimaj aparatoj</string>
+    <string name="nearby_open_file">AF · Malfermi</string>
 </resources>

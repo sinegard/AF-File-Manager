@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">استخراج شده</string>
     <string name="close">بستن</string>
     <string name="stop">متوقف کردن</string>
+    <string name="nearby_remember_password">به خاطر سپردن گذرواژه</string>
+    <string name="nearby_receive_tile">AF · دریافت</string>
+    <string name="nearby_find_devices">AF · دستگاه‌های نزدیک</string>
+    <string name="nearby_open_file">AF · باز کردن</string>
 </resources>

@@ -17,6 +17,12 @@ object ReceiverSessionProbe {
 
     @JvmStatic fun sockets(origin: String) = NearbyTls.client(client, code(origin)).sslSocketFactory
 
+    // Expose only framework types to the independently optimized instrumentation APK.
+    @JvmStatic fun fixtureListener(address: String, secret: String): Array<Any> {
+        val listener = NearbyTls.listen(address, secret)
+        return arrayOf(listener.socket, listener.code)
+    }
+
     @JvmStatic fun login(origin: String, confirm: Runnable): String {
         val uri = URI(origin)
         val pairing = NearbyPairing.create(uri.host, uri.port, code(origin))

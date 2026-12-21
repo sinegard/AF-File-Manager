@@ -166,6 +166,7 @@ import com.affilemanager.app.transfer.TransferFileProgress
 import com.affilemanager.app.transfer.WifiDirectController
 import com.affilemanager.app.transfer.WifiDirectPeer
 import com.affilemanager.app.transfer.WifiDirectStatus
+import com.affilemanager.app.transfer.NearbyEntry
 import com.affilemanager.app.ui.MainViewModel
 import com.affilemanager.app.ui.IncomingShareUiState
 import com.affilemanager.app.ui.components.AfModalDialog
@@ -363,8 +364,13 @@ internal fun NearbyPhoneTransferCard(
             receivedDetailsShown = true; showReceiver = false; showDetails = true
         }
     }
+    val receiveShortcut = incomingShare?.takeIf { it.entry == NearbyEntry.RECEIVE }
     LaunchedEffect(incomingShare?.requestId) {
-        if (incomingShare != null) { showDetails = false; showReceiver = false; showSender = true }
+        if (incomingShare != null) {
+            showDetails = false
+            showReceiver = receiveShortcut != null
+            showSender = !showReceiver
+        }
     }
 
     Card(modifier = Modifier.fillMaxWidth().testTag("nearby_phone_transfer")) {
@@ -412,13 +418,14 @@ internal fun NearbyPhoneTransferCard(
         }
     }
     if (showDiagnostics) TransferDiagnosticsDialog(onDismiss = { showDiagnostics = false })
-    if (showSender) NearbySendDialog(viewModel, incomingShare, onIncomingShareConsumed,
+    if (showSender && receiveShortcut == null) NearbySendDialog(viewModel, incomingShare, onIncomingShareConsumed,
         onDismiss = { showSender = false; groupTarget = null; groupRecipients = emptyList() }, onTransferStarted = { showDetails = true },
         connectedPairing = groupTarget ?: groupRecipients.firstOrNull() ?: peer, groupRecipients = groupRecipients)
     if (showReceiver) NearbyReceiveDialog(receiveDirectory, lanState, receiverName, onReceiverNameChange,
+        shortcutId = receiveShortcut?.requestId, onShortcutConsumed = onIncomingShareConsumed,
         durationMinutes = durationMinutes, onDurationMinutesChange = onDurationMinutesChange,
         receiverAvatarUri = receiverAvatarUri, onReceiverAvatarChange = onReceiverAvatarChange,
-        onDismiss = { showReceiver = false },
+        onDismiss = { showReceiver = false; receiveShortcut?.let { onIncomingShareConsumed(it.requestId) } },
         onOpenDetails = { showReceiver = false; showDetails = true }, viewModel = viewModel)
     if (showDetails) NearbyTransferDetails(
         files = allFiles, transferredBytes = allFiles.sumOf { it.transferredBytes }, totalBytes = allFiles.sumOf { it.sizeBytes },
@@ -603,7 +610,8 @@ private fun NearbyGroupDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
+    val passwordField = rememberNearbyPassword(com.affilemanager.app.transfer.NearbyPasswords.Use.GROUP)
+    var password by passwordField.input
     var showDiscovery by remember { mutableStateOf(false) }
     var showWifiDiscovery by remember { mutableStateOf(false) }
     var wifiReceiveName by remember { mutableStateOf<String?>(null) }
@@ -724,14 +732,14 @@ private fun NearbyGroupDialog(
             groupMode = true,
             receiverName = receiverName,
             groupName = name,
-            options = LanTransferOptions(password = password).validated(LanTransferProtocol.WEB),
+            options = LanTransferOptions(password = if (invitation == null) password else "").validated(LanTransferProtocol.WEB),
             phoneReceiver = true,
             bindAddress = bindAddress,
             joinInvite = invitation,
             receiveConfiguration = com.affilemanager.app.transfer.NearbyReceiveConfiguration.from(viewModel.shareScreenPreferences.value, viewModel.roots.value.map { it.path }),
             groupBanner = if (invitation == null) com.affilemanager.app.transfer.NearbyGroupBanner.encode(groupAvatar) else null,
         )
-        password = ""
+        if (!passwordField.saved) password = ""
     }
 
     val wifiPermissions = remember { WifiDirectController.requiredPermissions() }
@@ -864,7 +872,9 @@ private fun NearbyGroupDialog(
                 OutlinedTextField(value = password, onValueChange = { password = it.filterNot(Char::isISOControl).take(LanTransferOptions.MAX_PASSWORD_LENGTH) },
                     label = { LText("Laikinas slaptažodis (tuščias = sugeneruotas)") }, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = passwordKeyboardOptions,
+                    enabled = !passwordField.busy, readOnly = passwordField.saved,
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("nearby_group_password"))
+                NearbyRememberPassword(passwordField)
                 NearbyDurationControl(durationMinutes, onDurationMinutesChange, "nearby_group_duration")
                 NearbyReceiveConcurrency(viewModel, lanState.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING))
                 NearbyReceiveModeButtons(
@@ -881,7 +891,8 @@ private fun NearbyGroupDialog(
                             }
                         } else wifiPermissionLauncher.launch(wifiPermissions)
                     },
-                    enabled = lanState.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING),
+                    enabled = !passwordField.busy && !passwordField.failed &&
+                        lanState.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING),
                     networkTag = "nearby_group_host", wifiTag = "nearby_group_receive_wifi_direct",
                 )
                 NearbyNetworkSettingsButton()
@@ -1070,6 +1081,8 @@ private fun NearbyReceiveDialog(
     lanState: LanTransferState,
     receiverName: String,
     onReceiverNameChange: (String) -> Unit,
+    shortcutId: Long?,
+    onShortcutConsumed: (Long) -> Unit,
     durationMinutes: Int,
     onDurationMinutesChange: (Int) -> Unit,
     receiverAvatarUri: String,
@@ -1080,7 +1093,8 @@ private fun NearbyReceiveDialog(
 ) {
     val context = LocalContext.current
     val pairingCopiedMessage = uiText("Susiejimo kodas nukopijuotas")
-    var password by remember { mutableStateOf("") }
+    val passwordField = rememberNearbyPassword(com.affilemanager.app.transfer.NearbyPasswords.Use.RECEIVE)
+    var password by passwordField.input
     var error by remember { mutableStateOf<String?>(null) }
     var advertisementError by remember { mutableStateOf<String?>(null) }
     var wifiDirectPending by remember { mutableStateOf(false) }
@@ -1133,7 +1147,7 @@ private fun NearbyReceiveDialog(
             LanTransferController.start(context, receiveDirectory, durationMinutes, LanTransferProtocol.WEB, options,
                 phoneReceiver = true,
                 receiveConfiguration = com.affilemanager.app.transfer.NearbyReceiveConfiguration.from(viewModel.shareScreenPreferences.value, viewModel.roots.value.map { it.path }))
-            password = ""
+            if (!passwordField.saved) password = ""
             error = null
         }.onFailure { failure ->
             error = nearbyFriendlyError(failure, "Gavimo sesijos paleisti nepavyko")
@@ -1160,6 +1174,17 @@ private fun NearbyReceiveDialog(
         if (granted) startWifiDirectReceiver()
         else error = "Wi-Fi Direct leidimas nesuteiktas"
     }
+    LaunchedEffect(shortcutId, passwordField.busy) {
+        val id = shortcutId ?: return@LaunchedEffect
+        if (passwordField.busy) return@LaunchedEffect
+        onShortcutConsumed(id)
+        if (!passwordField.failed && !wifiDirectPending && wifiDirectState.status == WifiDirectStatus.IDLE &&
+            lanState.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING) &&
+            NearbyTransferController.connection.state.value == null && !NearbyTransferController.state.value.isActive()) {
+            if (WifiDirectController.hasPermission(context)) startWifiDirectReceiver()
+            else wifiDirectPermissionLauncher.launch(wifiDirectPermissions)
+        }
+    }
     LaunchedEffect(wifiDirectPending, wifiDirectState.status, wifiDirectState.groupOwnerAddress) {
         if (!wifiDirectPending) return@LaunchedEffect
         when (wifiDirectState.status) {
@@ -1182,7 +1207,7 @@ private fun NearbyReceiveDialog(
                             receiveConfiguration = com.affilemanager.app.transfer.NearbyReceiveConfiguration.from(viewModel.shareScreenPreferences.value, viewModel.roots.value.map { it.path }),
                             phoneReceiver = true,
                         )
-                        password = ""
+                        if (!passwordField.saved) password = ""
                         error = null
                         wifiDirectPending = false
                     }.onFailure { failure ->
@@ -1261,13 +1286,6 @@ private fun NearbyReceiveDialog(
                         modifier = Modifier.weight(1f).testTag("nearby_receiver_name"),
                     )
                 }
-                if (avatar != null || preferences.publicPhoto != null) {
-                    NearbyProfileConsent(avatar, preferences.publicPhoto != null) { photo ->
-                        viewModel.updateShareScreenPreferences {
-                            if (it.receiverAvatarUri == receiverAvatarUri) it.copy(publicPhoto = photo) else it
-                        }
-                    }
-                }
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it.filterNot(Char::isISOControl).take(LanTransferOptions.MAX_PASSWORD_LENGTH) },
@@ -1275,11 +1293,20 @@ private fun NearbyReceiveDialog(
                     supportingText = { LText("Jei įvedate patys, naudokite bent 8 ženklus.") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = passwordKeyboardOptions,
+                    enabled = !passwordField.busy, readOnly = passwordField.saved,
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("nearby_receive_password"),
                 )
+                NearbyRememberPassword(passwordField)
                 NearbyDurationControl(durationMinutes, onDurationMinutesChange, "nearby_receive_duration")
                 NearbyReceiveConcurrency(viewModel, !activeWebReceiver)
+                if (avatar != null || preferences.publicPhoto != null) {
+                    NearbyProfileConsent(avatar, preferences.publicPhoto != null) { photo ->
+                        viewModel.updateShareScreenPreferences {
+                            if (it.receiverAvatarUri == receiverAvatarUri) it.copy(publicPhoto = photo) else it
+                        }
+                    }
+                }
                 NearbyReceiveModeButtons(
                         onNetwork = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !nearbyPermissionGranted) {
@@ -1290,7 +1317,8 @@ private fun NearbyReceiveDialog(
                             if (wifiDirectPermissionGranted) startWifiDirectReceiver()
                             else wifiDirectPermissionLauncher.launch(wifiDirectPermissions)
                         },
-                        enabled = !wifiDirectPending && lanState.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING),
+                        enabled = !passwordField.busy && !passwordField.failed && !wifiDirectPending &&
+                            lanState.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING),
                         networkTag = "nearby_receive_network", wifiTag = "nearby_receive_wifi_direct",
                 )
                 NearbyManufacturerSharingButton(enabled = !wifiDirectPending &&
@@ -1400,6 +1428,7 @@ internal fun NearbySendDialog(
     var storageStartPath by remember { mutableStateOf<String?>(null) }
     var showNearbyDiscovery by remember { mutableStateOf(false) }
     var showWifiDirectDiscovery by remember { mutableStateOf(false) }
+    var pendingDiscovery by remember { mutableStateOf(false) }
     var wifiDirectConnected by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pairingPayload by remember { mutableStateOf(connectedPairing?.encoded().orEmpty()) }
@@ -1419,6 +1448,8 @@ internal fun NearbySendDialog(
 
     LaunchedEffect(incomingShare?.requestId) {
         val request = incomingShare ?: return@LaunchedEffect
+        startAfterPreparation = false
+        pendingDiscovery = false
         prepared?.let(viewModel::discardNearbyTransferSources)
         prepared = null
         step = NearbySendStep.PAIR
@@ -1426,7 +1457,10 @@ internal fun NearbySendDialog(
         error = null
         try {
             viewModel.prepareNearbyTransferDocuments(request.uris).fold(
-                onSuccess = { result -> prepared = result },
+                onSuccess = { result ->
+                    prepared = result
+                    pendingDiscovery = request.entry == NearbyEntry.DISCOVER
+                },
                 onFailure = { failure -> error = nearbyFriendlyError(failure, "Failų paruošti nepavyko") },
             )
         } finally {
@@ -1475,6 +1509,17 @@ internal fun NearbySendDialog(
         val granted = WifiDirectController.hasPermission(context)
         if (granted) showWifiDirectDiscovery = true
         else error = "Wi-Fi Direct leidimas nesuteiktas"
+    }
+
+    LaunchedEffect(pendingDiscovery) {
+        if (!pendingDiscovery) return@LaunchedEffect
+        pendingDiscovery = false
+        if (connectedPairing == null && !NearbyTransferController.state.value.isActive() &&
+            LanTransferController.state.value.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING) &&
+            WifiDirectController.state.value.status == WifiDirectStatus.IDLE) {
+            if (WifiDirectController.hasPermission(context)) showWifiDirectDiscovery = true
+            else wifiDirectPermissionLauncher.launch(wifiDirectPermissions)
+        }
     }
 
     LaunchedEffect(contactsMode, contactsPermissionGranted, contactRetryToken, contactPageIndex, query, sortDirection) {

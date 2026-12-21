@@ -2,10 +2,12 @@ package com.affilemanager.app.transfer
 
 import androidx.test.core.app.ApplicationProvider
 import com.affilemanager.app.AFFileManagerApplication
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -32,11 +34,14 @@ class NearbyBidirectionalTransferTest {
         }
         try {
             NearbyTransferController.connection.clear()
-            LanHttpServer(first, address, requireSenderApproval = true, requestedCode = "12345678").use { a ->
-                LanHttpServer(second, address, requireSenderApproval = true, requestedCode = "87654321", onNearbyPeer = { peer, _ -> returnedPeer.set(peer) }).use { b ->
-                    val sa = a.startApprovedFixture(); val sb = b.startApprovedFixture()
+            LanHttpServer(second, address, requireSenderApproval = true, requestedCode = "87654321", onNearbyPeer = { peer, _ -> returnedPeer.set(peer) }).use { b ->
+                val sb = b.startApprovedFixture()
+                val pb = NearbyPairing.create(sb.address, sb.port, sb.code, "B")
+                val returnAddress = runBlocking { NearbyReturnRoute.address(pb) }
+                assertEquals(sb.address, returnAddress)
+                LanHttpServer(first, InetAddress.getByName(returnAddress), requireSenderApproval = true, requestedCode = "12345678").use { a ->
+                    val sa = a.startApprovedFixture()
                     val pa = NearbyPairing.create(sa.address, sa.port, sa.code, "A")
-                    val pb = NearbyPairing.create(sb.address, sb.port, sb.code, "B")
                     send(pb, input, pa)
                     assertEquals(pa, returnedPeer.get())
                     assertEquals(input.readText(), File(second, input.name).readText())

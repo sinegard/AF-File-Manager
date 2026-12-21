@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">ekstrè</string>
     <string name="close">Fèmen</string>
     <string name="stop">Sispann</string>
+    <string name="nearby_remember_password">Sonje modpas la</string>
+    <string name="nearby_receive_tile">AF · Resevwa</string>
+    <string name="nearby_find_devices">AF · Aparèy ki toupre</string>
+    <string name="nearby_open_file">AF · Louvri</string>
 </resources>

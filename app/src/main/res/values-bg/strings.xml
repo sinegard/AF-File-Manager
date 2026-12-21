@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">извлечени</string>
     <string name="close">Затваряне</string>
     <string name="stop">Спиране</string>
+    <string name="nearby_remember_password">Запомни паролата</string>
+    <string name="nearby_receive_tile">AF · Получаване</string>
+    <string name="nearby_find_devices">AF · Устройства наблизо</string>
+    <string name="nearby_open_file">AF · Отваряне</string>
 </resources>

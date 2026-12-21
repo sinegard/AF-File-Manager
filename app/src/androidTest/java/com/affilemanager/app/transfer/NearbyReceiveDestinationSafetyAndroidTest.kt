@@ -6,10 +6,11 @@ import com.affilemanager.app.model.EntryKind
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.URL
-import java.net.URLEncoder
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.nio.file.Files
 import java.util.UUID
 
@@ -55,16 +56,24 @@ class NearbyReceiveDestinationSafetyAndroidTest {
         val batch = UUID.randomUUID().toString()
         val payload = "received bytes".toByteArray()
         try {
-            LanHttpServer(base, InetAddress.getByName("127.0.0.1"),
+            val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+                .first { it is Inet4Address && it.isSiteLocalAddress }
+            LanHttpServer(base, address, requireSenderApproval = true,
                 receiveDestinations = mapOf(EntryKind.DOCUMENT to typed)).use { server ->
-                val session = server.start()
-                val origin = "http://127.0.0.1:${session.port}"
-                val login = request(origin, "/login", "code=${URLEncoder.encode(session.code, "UTF-8")}".toByteArray())
-                assertEquals(200, login.first)
-                val cookie = requireNotNull(login.second)
+                val session = server.startApprovedFixture()
+                val peer = NearbyPairing.create(session.address, session.port, session.code)
+                val baseClient = OkHttpClient.Builder().followRedirects(false).build()
+                val cookie = NearbyLoginClient.login(baseClient, peer, "Own test sender").cookie
+                val client = NearbyTls.client(baseClient, peer.code)
+                fun post(path: String, data: ByteArray): Int {
+                    val request = Request.Builder().url(peer.endpoint.trimEnd('/') + path)
+                        .header("Cookie", cookie).header("X-AF-Batch-ID", batch)
+                        .post(data.toRequestBody()).build()
+                    return client.newCall(request).execute().use { it.code }
+                }
                 val manifest = NearbyTransferManifest.encode(listOf(TransferFileProgress("batch/payload.txt", payload.size.toLong())))
-                assertEquals(200, request(origin, "/nearby/manifest", manifest, cookie, batch).first)
-                val status = request(origin, "/upload?dir=batch&name=payload.txt&fileIndex=1&fileCount=1", payload, cookie, batch).first
+                assertEquals(200, post("/nearby/manifest", manifest))
+                val status = post("/upload?dir=batch&name=payload.txt&fileIndex=1&fileCount=1", payload)
                 assertEquals("unselected", File(victim, "marker.txt").readText())
                 if (aliasTarget) {
                     assertFalse("Authenticated upload wrote into an unselected referent", File(victim, "payload.txt").exists())
@@ -78,25 +87,6 @@ class NearbyReceiveDestinationSafetyAndroidTest {
                 assertFalse(typed.walkTopDown().any { !Files.isSymbolicLink(it.toPath()) && it.name.startsWith(".af-upload-") })
             }
         } finally { if (aliasTarget) Files.deleteIfExists(alias.toPath()) }
-    }
-
-    private fun request(origin: String, path: String, body: ByteArray, cookie: String? = null, batch: String? = null): Pair<Int, String?> {
-        val connection = URL(origin + path).openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            connection.doOutput = true
-            connection.setFixedLengthStreamingMode(body.size)
-            cookie?.let { connection.setRequestProperty("Cookie", it) }
-            batch?.let { connection.setRequestProperty("X-AF-Batch-ID", it) }
-            connection.outputStream.use { it.write(body) }
-            val status = connection.responseCode
-            val acceptedCookie = connection.getHeaderField("Set-Cookie")?.substringBefore(';')
-            (if (status >= 400) connection.errorStream else connection.inputStream)?.use { it.readBytes() }
-            return status to acceptedCookie
-        } finally { connection.disconnect() }
     }
 
     private fun withFixture(block: (File, File, File) -> Unit) {

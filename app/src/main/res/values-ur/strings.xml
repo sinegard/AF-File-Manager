@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">نکالنے والا</string>
     <string name="close">بند کریں</string>
     <string name="stop">روکیں</string>
+    <string name="nearby_remember_password">پاس ورڈ یاد رکھیں</string>
+    <string name="nearby_receive_tile">AF · وصول کریں</string>
+    <string name="nearby_find_devices">AF · قریبی آلات</string>
+    <string name="nearby_open_file">AF · کھولیں</string>
 </resources>

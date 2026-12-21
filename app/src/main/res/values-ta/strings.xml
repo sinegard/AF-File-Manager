@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">அகற்றப்பட்ட</string>
     <string name="close">மூடு</string>
     <string name="stop">நிறுத்து</string>
+    <string name="nearby_remember_password">கடவுச்சொல்லை நினைவில் கொள்</string>
+    <string name="nearby_receive_tile">AF · பெறு</string>
+    <string name="nearby_find_devices">AF · அருகிலுள்ள சாதனங்கள்</string>
+    <string name="nearby_open_file">AF · திற</string>
 </resources>

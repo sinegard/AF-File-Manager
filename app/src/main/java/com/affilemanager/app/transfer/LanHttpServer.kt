@@ -228,6 +228,8 @@ class LanHttpServer(
         val secure = if (requireSenderApproval) NearbyTls.listen(address, secret) else null
         val socket = (secure?.socket ?: ServerSocket()).apply {
             reuseAddress = false
+            // Request the window before TCP negotiation, not only after accept().
+            if (secure != null) runCatching { receiveBufferSize = NearbyTransferTuning.SOCKET_BUFFER_BYTES }
             soTimeout = 1_000
             try {
                 bind(InetSocketAddress(bindAddress, validateRequestedPort(requestedPort)), MAX_QUEUED_REQUESTS)
@@ -321,7 +323,8 @@ class LanHttpServer(
         try {
             // stop() can close an accepted client before its queued worker runs.
             if (socket is javax.net.ssl.SSLSocket) socket.startHandshake()
-            input = BufferedInputStream(socket.getInputStream(), NearbyTransferTuning.IO_BUFFER_BYTES)
+            // Keep header parsing cheap; large payload reads bypass this small buffer.
+            input = BufferedInputStream(socket.getInputStream(), 64 * 1024)
             output = BufferedOutputStream(socket.getOutputStream(), 64 * 1_024)
         } catch (error: java.io.IOException) {
             // No response stream exists, so the client observes connection loss,
@@ -867,7 +870,7 @@ class LanHttpServer(
             val uploadStartedAt = System.nanoTime()
             fun publishProgress(completed: Boolean = false, failure: TransferFailure? = null) {
                 val now = System.nanoTime()
-                if (!completed && failure == null && received > 0L && lastPublishedBytes > 0L && now - lastProgressAt < 150_000_000L) return
+                if (!completed && failure == null && remaining > 0L && received > 0L && lastPublishedBytes > 0L && now - lastProgressAt < 150_000_000L) return
                 lastProgressAt = now
                 lastPublishedBytes = received
                 val row = TransferFileProgress(
@@ -936,8 +939,8 @@ class LanHttpServer(
             phase = TransferPhase.OPEN
             diagnostic()
             (documentUpload?.output ?: FileOutputStream(requireNotNull(staging))).use { fileOutput ->
-                val bufferedFileOutput = BufferedOutputStream(fileOutput, NearbyTransferTuning.IO_BUFFER_BYTES)
                 val buffer = ByteArray(NearbyTransferTuning.IO_BUFFER_BYTES)
+                var buffered = 0
                 try {
                     while (remaining > 0) {
                         if (!running.get() || nearbyFiles.isCancelled(batchId, fileIndex))
@@ -945,18 +948,24 @@ class LanHttpServer(
                         check(boundPeer == null || !groupDirectory.isRemoved(boundPeer)) { "Organizatorius pašalino šį telefoną iš grupės" }
                         phase = TransferPhase.READ
                         if (received == 0L) diagnostic()
-                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                        if (read < 0) throw java.io.EOFException("Įkėlimas nutrūko")
-                        phase = TransferPhase.WRITE
-                        bufferedFileOutput.write(buffer, 0, read)
+                        val read = input.read(buffer, buffered, minOf((buffer.size - buffered).toLong(), remaining).toInt())
+                        if (read <= 0) throw java.io.EOFException("Įkėlimas nutrūko")
+                        buffered += read
                         remaining -= read
+                        // Coalesce short TLS records in place, avoiding a second 1 MiB
+                        // stream buffer and a full copy of every received payload.
+                        if (buffered == buffer.size || remaining == 0L) {
+                            phase = TransferPhase.WRITE
+                            fileOutput.write(buffer, 0, buffered)
+                            buffered = 0
+                        }
                         received = Math.addExact(received, read.toLong())
                         phase = TransferPhase.NOTIFY
                         publishProgress()
                     }
                     phase = TransferPhase.SYNC
                     diagnostic()
-                    bufferedFileOutput.flush()
+                    fileOutput.flush()
                     if (documentUpload != null) documentUpload.sync() else (fileOutput as FileOutputStream).fd.sync()
                 } finally {
                     buffer.fill(0)

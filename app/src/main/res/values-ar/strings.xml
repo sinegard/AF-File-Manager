@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">المستخرج</string>
     <string name="close">إغلاق</string>
     <string name="stop">إيقاف</string>
+    <string name="nearby_remember_password">تذكّر كلمة المرور</string>
+    <string name="nearby_receive_tile">AF · استلام</string>
+    <string name="nearby_find_devices">AF · الأجهزة القريبة</string>
+    <string name="nearby_open_file">AF · فتح</string>
 </resources>

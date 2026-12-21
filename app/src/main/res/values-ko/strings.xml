@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">추출</string>
     <string name="close">닫기</string>
     <string name="stop">중지</string>
+    <string name="nearby_remember_password">비밀번호 기억</string>
+    <string name="nearby_receive_tile">AF · 받기</string>
+    <string name="nearby_find_devices">AF · 주변 기기</string>
+    <string name="nearby_open_file">AF · 열기</string>
 </resources>

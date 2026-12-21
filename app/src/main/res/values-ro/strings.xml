@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">extractate</string>
     <string name="close">Închide</string>
     <string name="stop">Oprește</string>
+    <string name="nearby_remember_password">Reține parola</string>
+    <string name="nearby_receive_tile">AF · Primește</string>
+    <string name="nearby_find_devices">AF · Dispozitive din apropiere</string>
+    <string name="nearby_open_file">AF · Deschide</string>
 </resources>

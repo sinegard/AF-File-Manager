@@ -24,6 +24,22 @@ internal fun fixtureListener(address: InetAddress, backlog: Int): NearbyTls.List
 
 /** In-process instrumentation only. No public receiver endpoint gives out this code. */
 internal object OwnedReceiver {
+    class TestListener(val socket: javax.net.ssl.SSLServerSocket, val code: String)
+
+    @JvmStatic fun testListener(address: InetAddress, backlog: Int): TestListener {
+        val target = probe ?: return fixtureListener(address, backlog).let { TestListener(it.socket, it.code) }
+        val result = target.getMethod("fixtureListener", String::class.java, String::class.java)
+            .invoke(null, address.hostAddress, "12345678") as Array<*>
+        val socket = result[0] as javax.net.ssl.SSLServerSocket
+        try {
+            socket.bind(InetSocketAddress(address, 0), backlog)
+            return TestListener(socket, result[1] as String)
+        } catch (failure: Throwable) {
+            socket.close()
+            throw failure
+        }
+    }
+
     // Benchmark and its instrumentation are optimized separately. Only cross
     // their boundary with framework types, not R8-rewritten StateFlow accessors.
     private val probe = try {

@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">выцягнуты</string>
     <string name="close">Закрыць</string>
     <string name="stop">Спыніць</string>
+    <string name="nearby_remember_password">Запомніць пароль</string>
+    <string name="nearby_receive_tile">AF · Атрымаць</string>
+    <string name="nearby_find_devices">AF · Прылады паблізу</string>
+    <string name="nearby_open_file">AF · Адкрыць</string>
 </resources>

@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">uittreksel</string>
     <string name="close">Maak toe</string>
     <string name="stop">Stop</string>
+    <string name="nearby_remember_password">Onthou wagwoord</string>
+    <string name="nearby_receive_tile">AF · Ontvang</string>
+    <string name="nearby_find_devices">AF · Toestelle naby</string>
+    <string name="nearby_open_file">AF · Maak oop</string>
 </resources>

@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">estratti</string>
     <string name="close">Chiudi</string>
     <string name="stop">Interrompi</string>
+    <string name="nearby_remember_password">Ricorda password</string>
+    <string name="nearby_receive_tile">AF · Ricevi</string>
+    <string name="nearby_find_devices">AF · Dispositivi nelle vicinanze</string>
+    <string name="nearby_open_file">AF · Apri</string>
 </resources>

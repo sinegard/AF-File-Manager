@@ -819,7 +819,7 @@ class NearbyTransferService : Service() {
             } catch (failure: Throwable) {
                 if (failure is CancellationException || cancelledByUser || payloadBatchFailed ||
                     fileKey(batchId, fileIndex) in cancelledFileKeys) throw failure
-                val recovery = uploadRecovery(pairing, cookie, batchId, fileIndex, failure, attempt)
+                val recovery = uploadRecovery(pairing, cookie, batchId, fileIndex, source.length, failure, attempt)
                 when (recovery) {
                     NearbyUploadRecovery.COMPLETE -> return
                     NearbyUploadRecovery.CANCEL -> throw CancellationException("Siuntimas atšauktas")
@@ -838,6 +838,7 @@ class NearbyTransferService : Service() {
         cookie: String,
         batchId: String,
         fileIndex: Int,
+        expectedBytes: Long,
         failure: Throwable,
         attempt: Int,
     ): NearbyUploadRecovery {
@@ -852,7 +853,8 @@ class NearbyTransferService : Service() {
                 minOf(3_000L, window.remainingMillis(SystemClock.elapsedRealtime())).coerceAtLeast(1L)) }.getOrNull()
             if (NearbyTransferController.connection.cookieFor(pairing) == null) return NearbyUploadRecovery.FAIL
             val now = SystemClock.elapsedRealtime()
-            window.observe(now, report?.status != null)
+            window.observe(now, report?.status != null,
+                awaitingSave = report?.status == TransferFileStatus.TRANSFERRING && report.receivedBytes == expectedBytes)
             val recoveredFailure = if (failure is java.io.IOException && failure !is NearbySourceException &&
                 report?.failure != null) {
                 val directFailure = failure as? NearbyUploadException
@@ -1284,6 +1286,7 @@ class NearbyTransferService : Service() {
             opened.use { input ->
                 val buffer = ByteArray(NearbyTransferTuning.IO_BUFFER_BYTES)
                 var sent = 0L
+                var nextProgressAt = 0L
                 try {
                     while (sent < source.length) {
                         if (cancelledByUser || payloadBatchFailed || uploadKey in cancelledFileKeys) throw CancellationException("Siuntimas atšauktas")
@@ -1292,7 +1295,13 @@ class NearbyTransferService : Service() {
                         if (read < 0) throw NearbySourceException(java.io.EOFException("source ended"))
                         sink.write(buffer, 0, read)
                         sent = Math.addExact(sent, read.toLong())
-                        onProgress(sent)
+                        // Some document providers yield many short reads. Do not copy
+                        // and lock the shared file list on each one.
+                        val now = SystemClock.elapsedRealtime()
+                        if (sent == source.length || now >= nextProgressAt) {
+                            onProgress(sent)
+                            nextProgressAt = now + PROGRESS_INTERVAL_MILLIS
+                        }
                     }
                 } finally {
                     buffer.fill(0)

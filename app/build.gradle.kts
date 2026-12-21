@@ -35,8 +35,8 @@ android {
         applicationId = "com.affilemanager.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 81
-        versionName = "0.53.0"
+        versionCode = 82
+        versionName = "0.54.0"
 
         buildConfigField("String", "UPDATE_REPOSITORY", "\"sinegard/AF-File-Manager\"")
 

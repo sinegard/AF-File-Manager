@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">kivonat</string>
     <string name="close">Bezárás</string>
     <string name="stop">Leállítás</string>
+    <string name="nearby_remember_password">Jelszó megjegyzése</string>
+    <string name="nearby_receive_tile">AF · Fogadás</string>
+    <string name="nearby_find_devices">AF · Közeli eszközök</string>
+    <string name="nearby_open_file">AF · Megnyitás</string>
 </resources>

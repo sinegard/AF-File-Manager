@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">নিষ্কাশন</string>
     <string name="close">বন্ধ করুন</string>
     <string name="stop">থামান</string>
+    <string name="nearby_remember_password">পাসওয়ার্ড মনে রাখুন</string>
+    <string name="nearby_receive_tile">AF · গ্রহণ করুন</string>
+    <string name="nearby_find_devices">AF · কাছাকাছি ডিভাইস</string>
+    <string name="nearby_open_file">AF · খুলুন</string>
 </resources>

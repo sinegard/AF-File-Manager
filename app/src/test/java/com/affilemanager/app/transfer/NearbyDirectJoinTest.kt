@@ -43,6 +43,28 @@ class NearbyDirectJoinTest {
         assertTrue(runCatching { device.withPrivateCode("testonly") }.isFailure)
     }
 
+    @Test fun localPeerKeepsTheSocketSourceWithTwoInterfacesOnTheSameSubnet() {
+        val ethernet = NearbyReturnRoute.Interface("10.0.2.15", 24, false)
+        val wifi = NearbyReturnRoute.Interface("10.0.2.16", 24, false)
+        for (interfaces in listOf(listOf(ethernet, wifi), listOf(wifi, ethernet))) {
+            for (source in interfaces) {
+                assertEquals(source.ip, NearbyReturnRoute.select(source.ip, source.ip, interfaces, null))
+                assertEquals(source.ip, NearbyReturnRoute.select(source.ip, source.ip, listOf(source), null))
+                assertEquals(source.ip, NearbyReturnRoute.select("10.0.2.17", source.ip, interfaces, null))
+            }
+        }
+    }
+
+    @Test fun localPeerRequiresAnAssignedOrdinaryAddressAndDoesNotOverrideDirect() {
+        val local = NearbyReturnRoute.Interface(host.host, 24, false)
+        val link = NearbyReturnRoute.Interface("192.168.49.72", 24, true)
+        assertNull(NearbyReturnRoute.select(host.host, host.host, emptyList(), null))
+        assertNull(NearbyReturnRoute.select(host.host, host.host, listOf(local.copy(direct = true)), null))
+        assertNull(NearbyReturnRoute.select(host.host, null, listOf(local), null))
+        assertEquals(link.ip, NearbyReturnRoute.select(host.host, host.host, listOf(local, link), host.host))
+        assertEquals(link.ip, NearbyReturnRoute.select(host.host, link.ip, listOf(local, link), null))
+    }
+
     @Test fun anUnrelatedRouteOrPublicAddressNeverReplacesTheGroupInterface() {
         val home = NearbyReturnRoute.Interface("192.168.0.2", 24, false)
         val link = NearbyReturnRoute.Interface("192.168.49.72", 24, true)

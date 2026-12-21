@@ -21,4 +21,8 @@
     <string name="generated_extracted_name">מוציא</string>
     <string name="close">סגירה</string>
     <string name="stop">הפסקה</string>
+    <string name="nearby_remember_password">זכור סיסמה</string>
+    <string name="nearby_receive_tile">AF · קבלה</string>
+    <string name="nearby_find_devices">AF · מכשירים בקרבת מקום</string>
+    <string name="nearby_open_file">AF · פתיחה</string>
 </resources>
