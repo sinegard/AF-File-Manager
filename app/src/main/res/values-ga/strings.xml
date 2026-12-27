@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Faigh</string>
     <string name="nearby_find_devices">AF · Gléasanna in aice láimhe</string>
     <string name="nearby_open_file">AF · Oscail</string>
+    <string name="nearby_confirm_match">Is ionann na cóid ar an dá fhón</string>
 </resources>

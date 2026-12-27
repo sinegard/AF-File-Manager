@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Prejmi</string>
     <string name="nearby_find_devices">AF · Naprave v bližini</string>
     <string name="nearby_open_file">AF · Odpri</string>
+    <string name="nearby_confirm_match">Kodi na obeh telefonih se ujemata</string>
 </resources>

@@ -35,8 +35,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.net.URLEncoder
 import java.util.UUID
 
@@ -183,15 +185,15 @@ class NearbyReceiverLifetimeTest {
             "&client=${UUID.randomUUID().toString().replace("-", "")}&name=Owned%20idle%20sender"
         val ticket = request(state, "/login", form.toByteArray(), mapOf("X-AF-Sender-Approval" to "1",
             "Content-Type" to "application/x-www-form-urlencoded")) {
-            assertEquals(202, responseCode)
-            requireNotNull(getHeaderField("X-AF-Approval-Request"))
+            assertEquals(202, code)
+            requireNotNull(header("X-AF-Approval-Request"))
         }
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("nearby_sender_allow").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("nearby_sender_allow").performClick()
         var approved: String? = null
         await("Explicit owner approval did not reach sender") {
             approved = request(state, "/nearby/approval", byteArrayOf(), mapOf("X-AF-Approval-Request" to ticket)) {
-                if (responseCode == 200) getHeaderField("Set-Cookie")?.substringBefore(';') else null
+                if (code == 200) header("Set-Cookie")?.substringBefore(';') else null
             }
             approved != null
         }
@@ -200,22 +202,19 @@ class NearbyReceiverLifetimeTest {
 
     private fun upload(state: LanTransferState, cookie: String?): Int = request(
         state, "/upload?name=owned.txt", payload, if (cookie == null) emptyMap() else mapOf("Cookie" to cookie),
-    ) { responseCode }
+    ) { code }
+
+    private val base = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .connectTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 
     private fun <T> request(state: LanTransferState, path: String, data: ByteArray, headers: Map<String, String>,
-        result: HttpURLConnection.() -> T): T {
-        val connection = URL(requireNotNull(state.url) + path.removePrefix("/")).openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 2_000
-            connection.readTimeout = 3_000
-            connection.requestMethod = "POST"
-            headers.forEach(connection::setRequestProperty)
-            connection.doOutput = true
-            connection.setFixedLengthStreamingMode(data.size)
-            connection.outputStream.use { it.write(data) }
-            return connection.result()
-        } finally { connection.disconnect() }
+        result: Response.() -> T): T {
+        val client = NearbyTls.client(base, requireNotNull(state.code))
+        val request = Request.Builder().url(requireNotNull(state.url).trimEnd('/') + path)
+            .post(data.toRequestBody()).apply { headers.forEach { (key, value) -> header(key, value) } }.build()
+        return client.newCall(request).execute().use { it.result() }
     }
 
     private fun await(message: String, condition: () -> Boolean) {

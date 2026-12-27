@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · 接收</string>
     <string name="nearby_find_devices">AF · 附近的设备</string>
     <string name="nearby_open_file">AF · 打开</string>
+    <string name="nearby_confirm_match">两部手机上的验证码一致</string>
 </resources>

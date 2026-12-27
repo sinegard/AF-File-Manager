@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · 받기</string>
     <string name="nearby_find_devices">AF · 주변 기기</string>
     <string name="nearby_open_file">AF · 열기</string>
+    <string name="nearby_confirm_match">두 휴대전화의 코드가 일치합니다</string>
 </resources>

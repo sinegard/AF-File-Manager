@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Fogadás</string>
     <string name="nearby_find_devices">AF · Közeli eszközök</string>
     <string name="nearby_open_file">AF · Megnyitás</string>
+    <string name="nearby_confirm_match">A két telefonon megjelenő kód megegyezik</string>
 </resources>

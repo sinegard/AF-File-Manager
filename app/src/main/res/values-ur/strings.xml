@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · وصول کریں</string>
     <string name="nearby_find_devices">AF · قریبی آلات</string>
     <string name="nearby_open_file">AF · کھولیں</string>
+    <string name="nearby_confirm_match">دونوں فونز کے کوڈ ایک جیسے ہیں</string>
 </resources>

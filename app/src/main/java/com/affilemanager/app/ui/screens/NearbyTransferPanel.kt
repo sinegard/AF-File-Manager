@@ -80,6 +80,7 @@ import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.WifiTethering
 import com.affilemanager.app.ui.theme.AfButton as Button
 import com.affilemanager.app.ui.theme.AfCard as Card
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import com.affilemanager.app.ui.theme.AfAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -163,6 +164,7 @@ import com.affilemanager.app.transfer.NearbyTransferState
 import com.affilemanager.app.transfer.NearbyTransferStatus
 import com.affilemanager.app.transfer.PreparedNearbyTransfer
 import com.affilemanager.app.transfer.TransferFileProgress
+import com.affilemanager.app.transfer.WifiDirectAttempt
 import com.affilemanager.app.transfer.WifiDirectController
 import com.affilemanager.app.transfer.WifiDirectPeer
 import com.affilemanager.app.transfer.WifiDirectStatus
@@ -589,6 +591,14 @@ private fun NearbyProgress(state: NearbyTransferState, onCancel: () -> Unit, onO
 }
 
 @Composable
+private fun rememberDirectAttempt(): WifiDirectAttempt {
+    val context = LocalContext.current
+    val owner = remember(context) { WifiDirectAttempt(context) }
+    DisposableEffect(owner) { onDispose { owner.cancel() } }
+    return owner
+}
+
+@Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun NearbyGroupDialog(
     receiveDirectory: String,
@@ -607,6 +617,7 @@ private fun NearbyGroupDialog(
     joining: Boolean = false,
     scannedGroup: NearbyScan? = null,
     clearScan: () -> Unit = {},
+    attempt: WifiDirectAttempt = rememberDirectAttempt(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -742,11 +753,17 @@ private fun NearbyGroupDialog(
         if (!passwordField.saved) password = ""
     }
 
+    fun beginGroup() {
+        if (!attempt.start()) {
+            wifiReceiveName = null
+            error = "Wi-Fi Direct šiuo metu užimtas"
+        }
+    }
     val wifiPermissions = remember { WifiDirectController.requiredPermissions() }
     var permissionAction by remember { mutableStateOf("") }
     val wifiPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         if (WifiDirectController.hasPermission(context)) {
-            if (permissionAction == "receive") WifiDirectController.createGroup(context) else showWifiDiscovery = true
+            if (permissionAction == "receive") beginGroup() else showWifiDiscovery = true
         } else { wifiReceiveName = null; error = "Wi-Fi Direct leidimas nesuteiktas" }
     }
     val discoveryPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -758,8 +775,13 @@ private fun NearbyGroupDialog(
             wifiReceiveName = null
             val address = wifiState.groupOwnerAddress
             if (!wifiState.isGroupOwner || address == null) error = "Wi-Fi Direct gavimo grupės sukurti nepavyko"
-            else runCatching { startOwnGroupReceiver(name, address) }.onFailure {
-                WifiDirectController.stop(context); error = nearbyFriendlyError(it, "Grupės sukurti nepavyko")
+            else if (!attempt.current) error = "Wi-Fi Direct šiuo metu užimtas"
+            else runCatching {
+                startOwnGroupReceiver(name, address)
+                attempt.handOff()
+            }.onFailure {
+                attempt.cancel()
+                error = nearbyFriendlyError(it, "Grupės sukurti nepavyko")
             }
         } else if (wifiState.status == WifiDirectStatus.ERROR) {
             wifiReceiveName = null
@@ -783,6 +805,7 @@ private fun NearbyGroupDialog(
                     previous.organizer.port == invite.organizer.port) {
                     NearbyGroupController.join(invite, own)
                 } else startOwnGroupReceiver(invite.groupName, address, invite)
+                attempt.handOff()
             } catch (failure: Exception) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 error = nearbyFriendlyError(failure, "Prisijungti prie grupės nepavyko")
@@ -791,17 +814,17 @@ private fun NearbyGroupDialog(
     }
     (localScan ?: scannedGroup)?.let { scan ->
         fun dismissScan() { localScan = null; clearScan() }
-        NearbyScanDialog(scan, "Prisijungti", canJoin, ::dismissScan) {
+        NearbyScanDialog(scan, "Prisijungti", canJoin, ::dismissScan, attempt) {
             dismissScan()
             join(requireNotNull(scan.group))
         }
     }
 
-    if (showDiscovery) NearbyDiscoveryDialog(groupOnly = true, onDismiss = { showDiscovery = false }, onSelect = { device ->
+    if (showDiscovery) NearbyDiscoveryDialog(groupOnly = true, onDismiss = { attempt.cancel(); showDiscovery = false }, onSelect = { device ->
         discoveredGroup = device
         showDiscovery = false
     })
-    discoveredGroup?.let { device -> NearbyPrivateCodeDialog(device, onDismiss = { discoveredGroup = null }, onConnect = { peer ->
+    discoveredGroup?.let { device -> NearbyPrivateCodeDialog(device, onDismiss = { attempt.cancel(); discoveredGroup = null }, onConnect = { peer ->
         device.groupName?.let {
             val invitation = NearbyGroupInvite(peer, it)
             invitePayload = invitation.encoded()
@@ -809,7 +832,7 @@ private fun NearbyGroupDialog(
         }
         discoveredGroup = null
     }) }
-    if (showWifiDiscovery) WifiDirectDiscoveryDialog(onDismiss = { showWifiDiscovery = false }, onConnected = {
+    if (showWifiDiscovery) WifiDirectDiscoveryDialog(attempt, onDismiss = { showWifiDiscovery = false }, onConnected = {
         showWifiDiscovery = false
         showDiscovery = true
     })
@@ -829,6 +852,9 @@ private fun NearbyGroupDialog(
                         onClick = { chooseAvatarCrop = false; avatarPicker.launch(arrayOf("image/*")) },
                         onLongClick = { chooseAvatarCrop = true; avatarPicker.launch(arrayOf("image/*")) })) }
                 Text(groupState.groupName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (groupState.status == NearbyGroupStatus.HOSTING && lanState.manualPassword) {
+                    shareInvite?.organizer?.let { NearbyComparisonLabel(it.code.substringAfterLast('.')) }
+                }
                 NearbySessionActionButtons("Kopijuoti kvietimą",
                     if (groupState.status == NearbyGroupStatus.HOSTING) "Uždaryti grupę" else "Palikti grupę",
                     copyEnabled = shareInvite != null,
@@ -873,8 +899,9 @@ private fun NearbyGroupDialog(
                     label = { LText("Laikinas slaptažodis (tuščias = sugeneruotas)") }, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = passwordKeyboardOptions,
                     enabled = !passwordField.busy, readOnly = passwordField.saved,
+                    trailingIcon = { NearbyRememberPassword(passwordField) },
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("nearby_group_password"))
-                NearbyRememberPassword(passwordField)
+                NearbyPasswordFailure(passwordField)
                 NearbyDurationControl(durationMinutes, onDurationMinutesChange, "nearby_group_duration")
                 NearbyReceiveConcurrency(viewModel, lanState.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING))
                 NearbyReceiveModeButtons(
@@ -886,7 +913,7 @@ private fun NearbyGroupDialog(
                         wifiReceiveName = groupName.trim().ifBlank { "AF group" }
                         permissionAction = "receive"
                         if (WifiDirectController.hasPermission(context)) {
-                            runCatching { WifiDirectController.createGroup(context) }.onFailure {
+                            runCatching { beginGroup() }.onFailure {
                                 wifiReceiveName = null; error = nearbyFriendlyError(it, "Wi-Fi Direct gavimo paleisti nepavyko")
                             }
                         } else wifiPermissionLauncher.launch(wifiPermissions)
@@ -1097,6 +1124,7 @@ private fun NearbyReceiveDialog(
     var password by passwordField.input
     var error by remember { mutableStateOf<String?>(null) }
     var advertisementError by remember { mutableStateOf<String?>(null) }
+    val attempt = rememberDirectAttempt()
     var wifiDirectPending by remember { mutableStateOf(false) }
     var chooseAvatarCrop by remember { mutableStateOf(false) }
     var cropAvatarUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -1146,6 +1174,7 @@ private fun NearbyReceiveDialog(
             val options = LanTransferOptions(password = password, readOnly = false).validated(LanTransferProtocol.WEB)
             LanTransferController.start(context, receiveDirectory, durationMinutes, LanTransferProtocol.WEB, options,
                 phoneReceiver = true,
+                receiverName = receiverName,
                 receiveConfiguration = com.affilemanager.app.transfer.NearbyReceiveConfiguration.from(viewModel.shareScreenPreferences.value, viewModel.roots.value.map { it.path }))
             if (!passwordField.saved) password = ""
             error = null
@@ -1161,8 +1190,8 @@ private fun NearbyReceiveDialog(
     val startWifiDirectReceiver: () -> Unit = {
         runCatching {
             error = null
-            wifiDirectPending = true
-            WifiDirectController.createGroup(context)
+            wifiDirectPending = attempt.start()
+            if (!wifiDirectPending) error = "Wi-Fi Direct šiuo metu užimtas"
         }.onFailure { failure ->
             wifiDirectPending = false
             error = nearbyFriendlyError(failure, "Wi-Fi Direct gavimo paleisti nepavyko")
@@ -1178,7 +1207,7 @@ private fun NearbyReceiveDialog(
         val id = shortcutId ?: return@LaunchedEffect
         if (passwordField.busy) return@LaunchedEffect
         onShortcutConsumed(id)
-        if (!passwordField.failed && !wifiDirectPending && wifiDirectState.status == WifiDirectStatus.IDLE &&
+        if (!passwordField.failed && !wifiDirectPending && wifiDirectState.status in setOf(WifiDirectStatus.IDLE, WifiDirectStatus.ERROR) &&
             lanState.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING) &&
             NearbyTransferController.connection.state.value == null && !NearbyTransferController.state.value.isActive()) {
             if (WifiDirectController.hasPermission(context)) startWifiDirectReceiver()
@@ -1190,7 +1219,7 @@ private fun NearbyReceiveDialog(
         when (wifiDirectState.status) {
             WifiDirectStatus.CONNECTED -> {
                 val address = wifiDirectState.groupOwnerAddress
-                if (!wifiDirectState.isGroupOwner || address.isNullOrBlank()) {
+                if (!attempt.current || !wifiDirectState.isGroupOwner || address.isNullOrBlank()) {
                     wifiDirectPending = false
                     error = "Wi-Fi Direct gavimo grupės sukurti nepavyko"
                 } else {
@@ -1206,13 +1235,15 @@ private fun NearbyReceiveDialog(
                             bindAddress = address,
                             receiveConfiguration = com.affilemanager.app.transfer.NearbyReceiveConfiguration.from(viewModel.shareScreenPreferences.value, viewModel.roots.value.map { it.path }),
                             phoneReceiver = true,
+                            receiverName = receiverName,
                         )
+                        attempt.handOff()
                         if (!passwordField.saved) password = ""
                         error = null
                         wifiDirectPending = false
                     }.onFailure { failure ->
                         wifiDirectPending = false
-                        WifiDirectController.stop(context)
+                        attempt.cancel()
                         error = nearbyFriendlyError(failure, "Wi-Fi Direct gavimo paleisti nepavyko")
                     }
                 }
@@ -1225,9 +1256,7 @@ private fun NearbyReceiveDialog(
         }
     }
     fun dismissReceiver() {
-        if (!activeWebReceiver && wifiDirectState.status != WifiDirectStatus.IDLE) {
-            WifiDirectController.stop(context)
-        }
+        attempt.cancel()
         onDismiss()
     }
     val receiverScrollState = key(activeWebReceiver) { rememberScrollState() }
@@ -1295,9 +1324,10 @@ private fun NearbyReceiveDialog(
                     keyboardOptions = passwordKeyboardOptions,
                     enabled = !passwordField.busy, readOnly = passwordField.saved,
                     singleLine = true,
+                    trailingIcon = { NearbyRememberPassword(passwordField) },
                     modifier = Modifier.fillMaxWidth().testTag("nearby_receive_password"),
                 )
-                NearbyRememberPassword(passwordField)
+                NearbyPasswordFailure(passwordField)
                 NearbyDurationControl(durationMinutes, onDurationMinutesChange, "nearby_receive_duration")
                 NearbyReceiveConcurrency(viewModel, !activeWebReceiver)
                 if (avatar != null || preferences.publicPhoto != null) {
@@ -1338,7 +1368,10 @@ private fun NearbyReceiveDialog(
                 lanState.discoveryError?.let { LText(it, color = MaterialTheme.colorScheme.error) }
                 Text(receiverName, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("nearby_receive_session_info"))
                 Text(lanState.url.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                lanState.code?.let { LText("Kodas: $it", fontWeight = FontWeight.Bold) }
+                lanState.code?.let {
+                    if (lanState.manualPassword) NearbyComparisonLabel(it.substringAfterLast('.'))
+                    else LText("Kodas: $it", fontWeight = FontWeight.Bold)
+                }
                 lanState.incomingUpload?.let { progress ->
                     LinearProgressIndicator(
                         progress = {
@@ -1429,6 +1462,7 @@ internal fun NearbySendDialog(
     var showNearbyDiscovery by remember { mutableStateOf(false) }
     var showWifiDirectDiscovery by remember { mutableStateOf(false) }
     var pendingDiscovery by remember { mutableStateOf(false) }
+    val directAttempt = rememberDirectAttempt()
     var wifiDirectConnected by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pairingPayload by remember { mutableStateOf(connectedPairing?.encoded().orEmpty()) }
@@ -1476,7 +1510,7 @@ internal fun NearbySendDialog(
         qrCaptureFile = null
         prepared?.let(viewModel::discardNearbyTransferSources)
         prepared = null
-        if (wifiDirectConnected) WifiDirectController.stop(context)
+        directAttempt.cancel()
         incomingShare?.let { onIncomingShareConsumed(it.requestId) }
         onDismiss()
     }
@@ -1516,7 +1550,7 @@ internal fun NearbySendDialog(
         pendingDiscovery = false
         if (connectedPairing == null && !NearbyTransferController.state.value.isActive() &&
             LanTransferController.state.value.status !in setOf(LanTransferStatus.STARTING, LanTransferStatus.RUNNING) &&
-            WifiDirectController.state.value.status == WifiDirectStatus.IDLE) {
+            WifiDirectController.state.value.status in setOf(WifiDirectStatus.IDLE, WifiDirectStatus.ERROR)) {
             if (WifiDirectController.hasPermission(context)) showWifiDirectDiscovery = true
             else wifiDirectPermissionLauncher.launch(wifiDirectPermissions)
         }
@@ -1598,6 +1632,7 @@ internal fun NearbySendDialog(
             else NearbyTransferController.startGroup(context, recipients, sources, returnPairing)
             transferredOwnership.set(true)
             prepared = null
+            directAttempt.handOff()
             onTransferStarted()
             onDismiss()
         } catch (failure: Exception) {
@@ -2123,7 +2158,7 @@ internal fun NearbySendDialog(
                     val groupPreferences by viewModel.shareScreenPreferences.collectAsStateWithLifecycle()
                     val groupLanState by LanTransferController.state.collectAsStateWithLifecycle()
                     NearbyGroupDialog(
-                        viewModel = viewModel, joining = true,
+                        viewModel = viewModel, joining = true, attempt = directAttempt,
                         scannedGroup = scanned?.takeIf { it.group != null }, clearScan = { scanned = null },
                         receiveDirectory = groupPreferences.nearbyReceivePath, receiverName = groupPreferences.receiverName,
                         groupName = groupPreferences.groupName,
@@ -2194,7 +2229,7 @@ internal fun NearbySendDialog(
     }
     if (showNearbyDiscovery) {
         NearbyDiscoveryDialog(
-            onDismiss = { showNearbyDiscovery = false },
+            onDismiss = { directAttempt.cancel(); wifiDirectConnected = false; showNearbyDiscovery = false },
             onSelect = { device ->
                 discoveredReceiver = device
                 error = null
@@ -2206,7 +2241,7 @@ internal fun NearbySendDialog(
         val sources = prepared
         val label = if (sources?.paths.isNullOrEmpty() && sources?.directories.isNullOrEmpty()) "Prisijungti"
             else "Pradėti siuntimą"
-        NearbyScanDialog(scan, label, sources != null && !loading, { scanned = null }) {
+        NearbyScanDialog(scan, label, sources != null && !loading, { scanned = null }, directAttempt) {
             if (sources != null && !loading) {
                 scanned = null
                 pairingPayload = scan.pairing.encoded()
@@ -2215,7 +2250,9 @@ internal fun NearbySendDialog(
             }
         }
     }
-    discoveredReceiver?.let { device -> NearbyPrivateCodeDialog(device, onDismiss = { discoveredReceiver = null }, onConnect = { peer ->
+    discoveredReceiver?.let { device -> NearbyPrivateCodeDialog(device, onDismiss = {
+        directAttempt.cancel(); wifiDirectConnected = false; discoveredReceiver = null
+    }, onConnect = { peer ->
         discoveredReceiver = null
         if (device.groupName != null) {
             scanned = NearbyScan(peer, NearbyGroupInvite(peer, device.groupName), null)
@@ -2227,6 +2264,7 @@ internal fun NearbySendDialog(
     }) }
     if (showWifiDirectDiscovery) {
         WifiDirectDiscoveryDialog(
+            directAttempt,
             onDismiss = { showWifiDirectDiscovery = false },
             onConnected = {
                 showWifiDirectDiscovery = false
@@ -2281,7 +2319,8 @@ internal fun NearbyPickerPagination(page: Int, previousEnabled: Boolean, nextEna
 /** A scan is an invitation, not consent to send. Never store it in saved state, logs or text fields. */
 @Composable
 internal fun NearbyScanDialog(scan: NearbyScan, action: String, enabled: Boolean,
-                              onDismiss: () -> Unit, onReady: () -> Unit) {
+                              onDismiss: () -> Unit, attempt: WifiDirectAttempt = rememberDirectAttempt(),
+                              onReady: () -> Unit) {
     val context = LocalContext.current
     val wifi by WifiDirectController.state.collectAsStateWithLifecycle()
     val link = scan.link
@@ -2291,7 +2330,7 @@ internal fun NearbyScanDialog(scan: NearbyScan, action: String, enabled: Boolean
     val supported = Build.VERSION.SDK_INT >= 29
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionDenied = !WifiDirectController.hasPermission(context)
-        if (!permissionDenied && link != null && enabled && waiting) WifiDirectController.connectFromQr(context, link)
+        if (!permissionDenied && link != null && enabled && waiting) waiting = attempt.start { WifiDirectController.connectFromQr(it, link) }
         else waiting = false
     }
     val ready by rememberUpdatedState(onReady)
@@ -2302,7 +2341,7 @@ internal fun NearbyScanDialog(scan: NearbyScan, action: String, enabled: Boolean
         } else if (waiting && (wifi.status == WifiDirectStatus.ERROR || !enabled)) waiting = false
     }
     fun cancel() {
-        if (waiting && wifi.status == WifiDirectStatus.CONNECTING) WifiDirectController.stop(context)
+        if (waiting) attempt.cancel()
         waiting = false
         onDismiss()
     }
@@ -2338,7 +2377,7 @@ internal fun NearbyScanDialog(scan: NearbyScan, action: String, enabled: Boolean
                     else {
                         permissionDenied = false
                         waiting = true
-                        if (WifiDirectController.hasPermission(context)) WifiDirectController.connectFromQr(context, link)
+                        if (WifiDirectController.hasPermission(context)) waiting = attempt.start { WifiDirectController.connectFromQr(it, link) }
                         else permissions.launch(WifiDirectController.requiredPermissions())
                     }
                 },
@@ -2350,6 +2389,7 @@ internal fun NearbyScanDialog(scan: NearbyScan, action: String, enabled: Boolean
 
 @Composable
 private fun WifiDirectDiscoveryDialog(
+    attempt: WifiDirectAttempt,
     onDismiss: () -> Unit,
     onConnected: () -> Unit,
 ) {
@@ -2357,23 +2397,19 @@ private fun WifiDirectDiscoveryDialog(
     val state by WifiDirectController.state.collectAsStateWithLifecycle()
     var connectionForwarded by remember { mutableStateOf(false) }
 
-    DisposableEffect(context) {
-        WifiDirectController.discover(context)
-        onDispose {
-            if (WifiDirectController.state.value.status in setOf(WifiDirectStatus.DISCOVERING, WifiDirectStatus.CONNECTING)) {
-                WifiDirectController.stop(context)
-            }
-        }
+    DisposableEffect(context, attempt) {
+        attempt.start(WifiDirectController::discover)
+        onDispose { if (!connectionForwarded) attempt.cancel() }
     }
     LaunchedEffect(state.status, state.isGroupOwner) {
-        if (!connectionForwarded && state.status == WifiDirectStatus.CONNECTED && !state.isGroupOwner) {
+        if (!connectionForwarded && attempt.current && state.status == WifiDirectStatus.CONNECTED && !state.isGroupOwner) {
             connectionForwarded = true
             onConnected()
         }
     }
 
     fun close() {
-        if (state.status != WifiDirectStatus.CONNECTED) WifiDirectController.stop(context)
+        attempt.cancel()
         onDismiss()
     }
 
@@ -2385,7 +2421,7 @@ private fun WifiDirectDiscoveryDialog(
         modifier = Modifier.testTag("wifi_direct_discovery_dialog"),
         actions = {
             TextButton(enabled = state.status != WifiDirectStatus.CONNECTING,
-                onClick = { WifiDirectController.discover(context) }) { LText("Ieškoti dar kartą") }
+                onClick = { attempt.start(WifiDirectController::discover) }) { LText("Ieškoti dar kartą") }
             TextButton(onClick = ::close) { LText("Uždaryti") }
         },
     ) {
@@ -2409,7 +2445,7 @@ private fun WifiDirectDiscoveryDialog(
             }
             items(state.peers, key = WifiDirectPeer::address) { peer ->
                 Card(
-                    onClick = { WifiDirectController.connect(context, peer) },
+                    onClick = { attempt.start { WifiDirectController.connect(it, peer) } },
                     modifier = Modifier.fillMaxWidth().testTag("wifi_direct_peer"),
                 ) {
                     Column(
@@ -2478,10 +2514,25 @@ private fun NearbyDiscoveryDialog(
 }
 
 @Composable
+private fun NearbyComparisonLabel(pin: String) {
+    val label = remember(pin) { com.affilemanager.app.transfer.NearbyTls.comparisonLabel(pin) }
+    Text("TLS   $label", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+        style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+        modifier = Modifier.testTag("nearby_tls_label"))
+}
+
+@Composable
 internal fun NearbyPrivateCodeDialog(device: com.affilemanager.app.transfer.NearbyDiscoveredDevice,
                                      onDismiss: () -> Unit, onConnect: (NearbyPairing) -> Unit) {
     var code by remember(device) { mutableStateOf("") }
-    val pairing = remember(device, code) { runCatching { device.withPrivateCode(code) }.getOrNull() }
+    val pin = device.certificatePin
+    var usePassword by remember(device) { mutableStateOf(pin != null) }
+    var confirmedPin by remember(device) { mutableStateOf<String?>(null) }
+    val pairing = remember(device, code, usePassword, confirmedPin) {
+        runCatching {
+            if (usePassword) device.withPassword(code, confirmedPin) else device.withPrivateCode(code)
+        }.getOrNull()
+    }
     AlertDialog(onDismissRequest = onDismiss, title = { LText("Prisijungti") }, text = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2489,7 +2540,25 @@ internal fun NearbyPrivateCodeDialog(device: com.affilemanager.app.transfer.Near
             Text("${device.host}:${device.port}", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(value = code, onValueChange = { if (it.length <= NearbyPairing.MAX_PAYLOAD_LENGTH) code = it }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = passwordKeyboardOptions,
-                label = { LText("Prisijungimo kodas") }, modifier = Modifier.fillMaxWidth().testTag("nearby_private_code"))
+                label = { if (usePassword) LText("Slaptažodis") else LText("Prisijungimo kodas") },
+                modifier = Modifier.fillMaxWidth().testTag("nearby_private_code"))
+            if (pin != null) {
+                if (usePassword) {
+                    NearbyComparisonLabel(pin)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("nearby_tls_confirm")
+                        .toggleable(confirmedPin == pin, role = androidx.compose.ui.semantics.Role.Checkbox) {
+                            confirmedPin = if (it) pin else null
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmedPin == pin, onCheckedChange = null)
+                        Text(com.affilemanager.app.ui.localization.interfaceString(
+                            com.affilemanager.app.R.string.nearby_confirm_match), modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+                TextButton(onClick = { code = ""; confirmedPin = null; usePassword = !usePassword },
+                    modifier = Modifier.testTag("nearby_switch_code")) {
+                    if (usePassword) LText("Prisijungimo kodas") else LText("Slaptažodis")
+                }
+            }
         }
     }, confirmButton = { TextButton(enabled = pairing != null, onClick = { pairing?.let(onConnect) },
         modifier = Modifier.testTag("nearby_private_code_connect")) { LText("Prisijungti") } },

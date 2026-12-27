@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · استلام</string>
     <string name="nearby_find_devices">AF · الأجهزة القريبة</string>
     <string name="nearby_open_file">AF · فتح</string>
+    <string name="nearby_confirm_match">الرمزان متطابقان على الهاتفين</string>
 </resources>

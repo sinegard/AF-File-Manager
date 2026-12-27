@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Отримати</string>
     <string name="nearby_find_devices">AF · Пристрої поблизу</string>
     <string name="nearby_open_file">AF · Відкрити</string>
+    <string name="nearby_confirm_match">Коди на обох телефонах збігаються</string>
 </resources>

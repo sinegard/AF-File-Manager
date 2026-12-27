@@ -34,10 +34,18 @@ internal object NearbyTls {
 
     private fun digest(certificate: X509Certificate) = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
 
+    fun validPin(pin: String): Boolean = pinPattern.matches(pin)
+
+    fun comparisonLabel(pin: String): String {
+        require(validPin(pin))
+        return Base64.getUrlDecoder().decode(pin).take(8)
+            .joinToString("") { "%02X".format(java.util.Locale.ROOT, it) }.chunked(4).joinToString(" ")
+    }
+
     fun hasPin(code: String): Boolean {
         val separator = code.length - PIN_LENGTH - 1
         return separator in LanTransferOptions.MIN_PASSWORD_LENGTH..LanTransferOptions.MAX_PASSWORD_LENGTH &&
-            code[separator] == '.' && pinPattern.matches(code.substring(separator + 1))
+            code[separator] == '.' && validPin(code.substring(separator + 1))
     }
 
     private class SessionTrust(private val pin: ByteArray) : X509TrustManager {

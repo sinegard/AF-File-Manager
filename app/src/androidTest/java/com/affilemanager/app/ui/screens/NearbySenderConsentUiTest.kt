@@ -39,6 +39,23 @@ class NearbySenderConsentUiTest {
         compose.runOnIdle { assertEquals(1, accepted); assertEquals(0, cancelled) }
     }
 
+    @Test fun generatedGroupQrImagesRoundTripAcrossDifferentTemporaryNetworks() {
+        val app = ApplicationProvider.getApplicationContext<AFFileManagerApplication>()
+        val host = NearbyPairing.create("192.168.49.1", 8443, "testonly." + "A".repeat(43))
+        val group = NearbyGroupInvite(host, "Test group")
+        val capture = File.createTempFile("af-direct-roundtrip", ".png", app.cacheDir)
+        try {
+            repeat(40) { index ->
+                val expected = NearbyDirectLink.fresh().displayPayload(group.encoded())
+                val bitmap = NearbyQrCode.create(expected, listOf(480, 720, 720, 1024)[index % 4])
+                try {
+                    capture.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+                    assertTrue("QR round trip failed at $index", NearbyQrCode.decode(capture) == expected)
+                } finally { bitmap.recycle() }
+            }
+        } finally { check(capture.delete()) }
+    }
+
     @Test fun directGroupScanDoesNotStartWifiOnOpenOrShowPrivateCredentials() {
         val host = NearbyPairing.create("192.168.49.1", 8443, "testonly." + "A".repeat(43))
         val group = NearbyGroupInvite(host, "Test group")
@@ -90,12 +107,15 @@ class NearbySenderConsentUiTest {
 
     @Test fun backRejectsTheRequestInsteadOfSilentlyApprovingIt() {
         var current by mutableStateOf(state)
-        val decisions = mutableListOf<Boolean>()
+        val decisions = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
         compose.setContent { MaterialTheme { NearbySenderApprovalDialog(current, true) { _, _, allow ->
             decisions += allow; current = current.copy(pendingSenders = emptyList())
         } } }
         compose.onNodeWithTag("nearby_sender_allow").assertIsDisplayed()
-        assertTrue(InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+        // Compose visibility can precede Android transferring input focus from the previous IME/window.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.waitForIdle(300, 5_000)
+        assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
         compose.waitUntil(5000) { decisions.isNotEmpty() }
         compose.runOnIdle { assertEquals(listOf(false), decisions) }
     }
@@ -150,6 +170,38 @@ class NearbySenderConsentUiTest {
         compose.onNodeWithTag("nearby_private_code").performTextInput(code)
         compose.onNodeWithTag("nearby_private_code_connect").performClick()
         compose.runOnIdle { assertEquals(code.length, length) }
+    }
+
+    @Test fun passwordNeedsComparisonForEachSelectedDeviceAndCanSwitchToFullInvitation() {
+        var target by mutableStateOf(NearbyDiscoveredDevice("AF", "Owned receiver", "Android", "192.168.1.20", 8080,
+            certificatePin = "A".repeat(43)))
+        var connects = 0
+        compose.setContent { AFFileManagerTheme {
+            var visible by remember { mutableStateOf(true) }
+            if (visible) NearbyPrivateCodeDialog(target, { visible = false }) { connects++ }
+        } }
+        val input = compose.onNodeWithTag("nearby_private_code")
+        val button = compose.onNodeWithTag("nearby_private_code_connect")
+        val confirm = compose.onNodeWithTag("nearby_tls_confirm")
+        input.performTextInput("test.only")
+        button.assertIsNotEnabled()
+        confirm.performScrollTo().performClick()
+        button.assertIsEnabled()
+        compose.runOnIdle { target = target.copy(groupName = "Other", certificatePin = "B".repeat(42) + "A") }
+        confirm.assertIsOff()
+        button.assertIsNotEnabled()
+        input.performTextInput("test.only")
+        confirm.performScrollTo().performClick()
+        button.performClick()
+        compose.runOnIdle { assertEquals(1, connects) }
+        compose.onNodeWithTag("nearby_switch_code").performScrollTo().performClick()
+        button.assertIsNotEnabled()
+        confirm.assertDoesNotExist()
+        input.performTextInput("test.only." + "A".repeat(43))
+        button.assertIsEnabled()
+        compose.onNodeWithText("Cancel").performClick()
+        input.assertDoesNotExist()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(300, 5_000)
     }
 
     private fun capture(name: String) {

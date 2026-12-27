@@ -26,7 +26,14 @@ class NearbyDirectHostAndroidTest {
         check(WifiDirectController.state.value.status == WifiDirectStatus.IDLE)
         val own = java.io.File(app.cacheDir, "af-host-${System.nanoTime()}").apply { check(mkdir()) }
         try {
-            test.runOnMainSync { WifiDirectController.createGroup(app) }
+            val cancelled = WifiDirectAttempt(app)
+            val hostAttempt = WifiDirectAttempt(app)
+            test.runOnMainSync {
+                assertTrue(cancelled.start())
+                cancelled.cancel()
+                assertEquals(WifiDirectStatus.IDLE, WifiDirectController.state.value.status)
+                assertTrue(hostAttempt.start())
+            }
             val result = withTimeout(50_000L) { WifiDirectController.state.first {
                 it.status in setOf(WifiDirectStatus.CONNECTED, WifiDirectStatus.ERROR)
             } }
@@ -36,7 +43,16 @@ class NearbyDirectHostAndroidTest {
             assertTrue(NearbyPairing.isPrivateIpv4(host))
             val link = requireNotNull(WifiDirectController.hostLink(host))
             assertNull(WifiDirectController.hostLink("203.0.113.1"))
-            test.runOnMainSync { WifiDirectController.discover(app) }
+            test.runOnMainSync {
+                val unrelated = WifiDirectAttempt(app)
+                assertFalse(unrelated.start())
+                unrelated.cancel()
+                cancelled.cancel()
+                assertTrue(hostAttempt.current)
+                hostAttempt.handOff()
+                hostAttempt.cancel()
+                WifiDirectController.discover(app)
+            }
             assertSame(link, WifiDirectController.hostLink(host))
             LanTransferController.start(app, own.path, phoneReceiver = true, groupMode = true, bindAddress = host)
             val listener = withTimeout(15_000) { LanTransferController.state.first {

@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Prijať</string>
     <string name="nearby_find_devices">AF · Zariadenia v okolí</string>
     <string name="nearby_open_file">AF · Otvoriť</string>
+    <string name="nearby_confirm_match">Kódy na oboch telefónoch sa zhodujú</string>
 </resources>

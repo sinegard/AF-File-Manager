@@ -2,6 +2,13 @@
 
 This file records the user-visible changes in AF File Manager releases.
 
+## [0.55.0] - 2026-12-28
+
+- Cancelling Wi-Fi Direct setup now releases the unfinished connection. AF also retries briefly when Android is still closing a previous session.
+- Tap AF Receive in Quick Settings to turn receiving on or off. You still approve each sender. Find nearby devices opens over the app you’re sharing from.
+- When the receiving phone or group uses a password, enter it and compare the short codes on both phones. QR codes and full invitations still work.
+- Tap the bookmark in a password field to remember or forget that password.
+
 ## [0.54.0] - 2026-12-21
 
 - Add the AF Receive tile to Quick Settings to start Wi-Fi Direct reception. You still decide who can send you files.

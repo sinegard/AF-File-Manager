@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · קבלה</string>
     <string name="nearby_find_devices">AF · מכשירים בקרבת מקום</string>
     <string name="nearby_open_file">AF · פתיחה</string>
+    <string name="nearby_confirm_match">הקודים בשני הטלפונים זהים</string>
 </resources>

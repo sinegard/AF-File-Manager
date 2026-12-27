@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Resevwa</string>
     <string name="nearby_find_devices">AF · Aparèy ki toupre</string>
     <string name="nearby_open_file">AF · Louvri</string>
+    <string name="nearby_confirm_match">Kòd yo menm sou toude telefòn yo</string>
 </resources>

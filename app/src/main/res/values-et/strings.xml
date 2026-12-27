@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Võta vastu</string>
     <string name="nearby_find_devices">AF · Läheduses olevad seadmed</string>
     <string name="nearby_open_file">AF · Ava</string>
+    <string name="nearby_confirm_match">Mõlema telefoni koodid ühtivad</string>
 </resources>

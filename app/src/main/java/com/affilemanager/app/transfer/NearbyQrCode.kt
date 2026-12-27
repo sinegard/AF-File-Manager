@@ -79,7 +79,14 @@ object NearbyQrCode {
             )
             val value = sequenceOf(source, source.invert()).firstNotNullOfOrNull { luminance ->
                 runCatching {
-                    MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(luminance)), hints).text
+                    val binary = BinaryBitmap(HybridBinarizer(luminance))
+                    try {
+                        MultiFormatReader().decode(binary, hints).text
+                    } catch (_: com.google.zxing.ReaderException) {
+                        // A saved, tightly cropped, axis-aligned QR can fool the photo detector.
+                        // Retry its same pixels as a single symbol, without changing validation.
+                        MultiFormatReader().decode(binary, hints + (DecodeHintType.PURE_BARCODE to true)).text
+                    }
                 }.getOrNull()
             }
             require(!value.isNullOrBlank() && value.length <= NearbyPairing.MAX_PAYLOAD_LENGTH) {

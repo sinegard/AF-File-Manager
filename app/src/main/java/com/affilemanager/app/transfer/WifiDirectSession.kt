@@ -26,6 +26,29 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class WifiDirectStatus { IDLE, DISCOVERING, CREATING_GROUP, CONNECTING, CONNECTED, ERROR }
 
+/** A dialog may release its own attempt until the transfer service takes responsibility. */
+internal class WifiDirectAttempt(context: Context) {
+    private val app = context.applicationContext
+    private var ticket: Long? = null
+    val current get() = ticket == WifiDirectController.generation
+
+    fun start(action: (Context) -> Unit = WifiDirectController::createGroup): Boolean {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val before = WifiDirectController.generation
+        action(app)
+        if (before == WifiDirectController.generation) return false
+        ticket = WifiDirectController.generation
+        return true
+    }
+
+    fun handOff() { ticket = null }
+
+    fun cancel() {
+        if (current) WifiDirectController.stop(app)
+        handOff()
+    }
+}
+
 data class WifiDirectPeer(
     val name: String,
     val address: String,
@@ -57,7 +80,11 @@ object WifiDirectController {
     private var channel: WifiP2pManager.Channel? = null
     private var receiverRegistered = false
     private var role = Role.NONE
-    private var generation = 0L
+    internal var generation = 0L
+        private set
+    private var retry: Runnable? = null
+    private var pendingAction: DirectAction? = null
+    private var releasing: WifiP2pManager.Channel? = null
     private var ownsConnection = false
     private var directLink: NearbyDirectLink? = null
     private var refresh: Runnable? = null
@@ -121,8 +148,8 @@ object WifiDirectController {
         if (!begin(app, WifiDirectStatus.CREATING_GROUP)) return@onMain
         role = Role.HOST
         withManager(app) { wifi, activeChannel ->
-            whenFree(wifi, activeChannel) {
-                val listener = actionListener(
+            whenFree(wifi, activeChannel) { retryBusy ->
+                val listener = directAction(wifi, activeChannel, retryBusy,
                     onSuccess = { ownsConnection = true; requestConnectionInfo() },
                     fallback = "Wi-Fi Direct grupės sukurti nepavyko",
                 )
@@ -143,8 +170,8 @@ object WifiDirectController {
         role = Role.CLIENT
         if (!locationEnabled(app)) return@onMain fail(LOCATION_REQUIRED)
         withManager(app) { wifi, activeChannel ->
-            whenFree(wifi, activeChannel) {
-                wifi.discoverPeers(activeChannel, actionListener(
+            whenFree(wifi, activeChannel) { retryBusy ->
+                wifi.discoverPeers(activeChannel, DirectAction(wifi, activeChannel, retryBusy, connecting = false,
                     onSuccess = { scheduleRefresh(); requestPeers() },
                     fallback = "Wi-Fi Direct įrenginių paieška nepavyko",
                 ))
@@ -163,10 +190,12 @@ object WifiDirectController {
                 wps.setup = WpsInfo.PBC
                 groupOwnerIntent = 0
             }
-            wifi.connect(activeChannel, config, actionListener(
-                onSuccess = { ownsConnection = true; requestConnectionInfo() },
-                fallback = "Prisijungti per Wi-Fi Direct nepavyko",
-            ))
+            whenFree(wifi, activeChannel) { retryBusy ->
+                wifi.connect(activeChannel, config, directAction(wifi, activeChannel, retryBusy,
+                    onSuccess = { ownsConnection = true; requestConnectionInfo() },
+                    fallback = "Prisijungti per Wi-Fi Direct nepavyko",
+                ))
+            }
         }
     }
 
@@ -182,8 +211,8 @@ object WifiDirectController {
         role = Role.CLIENT
         directLink = link
         withManager(app) { wifi, activeChannel ->
-            whenFree(wifi, activeChannel) {
-                wifi.connect(activeChannel, link.config(), actionListener(
+            whenFree(wifi, activeChannel) { retryBusy ->
+                wifi.connect(activeChannel, link.config(), directAction(wifi, activeChannel, retryBusy,
                     onSuccess = { ownsConnection = true; requestConnectionInfo() },
                     fallback = "Prisijungti per Wi-Fi Direct nepavyko",
                 ))
@@ -216,6 +245,8 @@ object WifiDirectController {
     }
 
     private fun clearTimers() {
+        retry?.let(mainHandler::removeCallbacks)
+        retry = null
         refresh?.let(mainHandler::removeCallbacks)
         deadline?.let(mainHandler::removeCallbacks)
         refresh = null
@@ -247,14 +278,42 @@ object WifiDirectController {
         val wifi = manager
         val activeChannel = channel
         mutableState.value = WifiDirectState()
-        if (wifi != null && activeChannel != null && hasPermission(app)) {
-            runCatching {
-                if (previous == WifiDirectStatus.DISCOVERING) wifi.stopPeerDiscovery(activeChannel, null)
-                if (owned && previous == WifiDirectStatus.CONNECTING) wifi.cancelConnect(activeChannel, null)
-                if (owned) wifi.removeGroup(activeChannel, null)
-            }
-        }
+        val pending = pendingAction
+        pendingAction = null
         unregister()
+        if (wifi == null || activeChannel == null) return@onMain
+        if (!hasPermission(app)) return@onMain closeChannel(activeChannel)
+        if (previous == WifiDirectStatus.DISCOVERING) {
+            runCatching { wifi.stopPeerDiscovery(activeChannel, null) }
+        }
+        when {
+            owned -> releaseOwned(wifi, activeChannel, previous == WifiDirectStatus.CONNECTING)
+            // Android can report success *after* Back. Wait for that result before deciding
+            // whether a group belongs to us. A rejected request never authorizes removal.
+            pending != null -> holdForRelease(activeChannel)
+            else -> closeChannel(activeChannel)
+        }
+    }
+
+    private fun holdForRelease(active: WifiP2pManager.Channel) {
+        releasing = active
+        mainHandler.postDelayed({ if (releasing === active) closeChannel(active) }, 2_000L)
+    }
+
+    private fun closeChannel(active: WifiP2pManager.Channel) {
+        if (releasing === active) releasing = null
+        if (Build.VERSION.SDK_INT >= 27) runCatching { active.close() }
+    }
+
+    private fun releaseOwned(wifi: WifiP2pManager, active: WifiP2pManager.Channel, cancel: Boolean) {
+        holdForRelease(active)
+        runCatching {
+            if (cancel) wifi.cancelConnect(active, null)
+            wifi.removeGroup(active, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() = closeChannel(active)
+                override fun onFailure(reason: Int) = closeChannel(active)
+            })
+        }.onFailure { closeChannel(active) }
     }
 
     @SuppressLint("MissingPermission")
@@ -333,19 +392,39 @@ object WifiDirectController {
     private fun whenFree(
         wifi: WifiP2pManager,
         activeChannel: WifiP2pManager.Channel,
-        after: () -> Unit,
+        attempt: Int = 0,
+        after: (retryBusy: () -> Unit) -> Unit,
     ) {
         val epoch = generation
-        wifi.requestGroupInfo(activeChannel) { group ->
-            if (generation != epoch || channel !== activeChannel) return@requestGroupInfo
-            if (group != null) return@requestGroupInfo fail("Wi-Fi Direct šiuo metu užimtas")
-            try {
-                after()
-            } catch (_: SecurityException) {
-                fail("Wi-Fi Direct leidimas nesuteiktas")
-            } catch (_: RuntimeException) {
-                fail("Prisijungti per Wi-Fi Direct nepavyko")
+        fun retryBusy() {
+            if (generation != epoch || channel !== activeChannel) return
+            if (attempt >= 4) return fail("Wi-Fi Direct šiuo metu užimtas")
+            retry = Runnable {
+                if (generation == epoch && channel === activeChannel) {
+                    retry = null
+                    whenFree(wifi, activeChannel, attempt + 1, after)
+                }
+            }.also { mainHandler.postDelayed(it, 200L shl attempt) }
+        }
+        if (releasing != null) return retryBusy()
+        try {
+            wifi.requestGroupInfo(activeChannel) { group ->
+                if (generation != epoch || channel !== activeChannel) return@requestGroupInfo
+                if (group != null) return@requestGroupInfo retryBusy()
+                try {
+                    after(::retryBusy)
+                } catch (_: SecurityException) {
+                    pendingAction = null
+                    fail("Wi-Fi Direct leidimas nesuteiktas")
+                } catch (_: RuntimeException) {
+                    pendingAction = null
+                    fail("Prisijungti per Wi-Fi Direct nepavyko")
+                }
             }
+        } catch (_: SecurityException) {
+            fail("Wi-Fi Direct leidimas nesuteiktas")
+        } catch (_: RuntimeException) {
+            fail("Prisijungti per Wi-Fi Direct nepavyko")
         }
     }
 
@@ -395,17 +474,42 @@ object WifiDirectController {
         applicationContext = null
         manager = null
         channelToken = null
-        if (Build.VERSION.SDK_INT >= 27) runCatching { channel?.close() }
         channel = null
     }
 
     private var channelToken: Any? = null
 
-    private fun actionListener(onSuccess: () -> Unit, fallback: String, epoch: Long = generation) =
-        object : WifiP2pManager.ActionListener {
-            override fun onSuccess() { if (epoch == generation) onSuccess.invoke() }
-            override fun onFailure(reason: Int) { if (epoch == generation) fail(failureMessage(reason, fallback)) }
+    private fun directAction(
+        wifi: WifiP2pManager, active: WifiP2pManager.Channel, retryBusy: () -> Unit,
+        onSuccess: () -> Unit, fallback: String,
+    ) = DirectAction(wifi, active, retryBusy, true, onSuccess, fallback).also { pendingAction = it }
+
+    private class DirectAction(
+        private val wifi: WifiP2pManager,
+        private val active: WifiP2pManager.Channel,
+        private val retryBusy: () -> Unit,
+        private val connecting: Boolean,
+        private val onSuccess: () -> Unit,
+        private val fallback: String,
+    ) : WifiP2pManager.ActionListener {
+        private val epoch = generation
+        private val client = role == Role.CLIENT
+
+        override fun onSuccess() {
+            if (pendingAction === this) pendingAction = null
+            if (epoch == generation) onSuccess.invoke()
+            else if (connecting && releasing === active) releaseOwned(wifi, active, client)
         }
+
+        override fun onFailure(reason: Int) {
+            if (pendingAction === this) pendingAction = null
+            when {
+                epoch != generation -> if (connecting && releasing === active) closeChannel(active)
+                reason == WifiP2pManager.BUSY -> retryBusy()
+                else -> fail(failureMessage(reason, fallback))
+            }
+        }
+    }
 
     private fun fail(message: String) {
         applicationContext?.let(::stop) ?: run { generation++; clearTimers(); directLink = null; role = Role.NONE }

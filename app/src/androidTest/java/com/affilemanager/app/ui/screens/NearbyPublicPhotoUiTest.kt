@@ -64,6 +64,10 @@ class NearbyPublicPhotoUiTest {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             automation.waitForIdle(300, 5_000)
             val control = node(tag).performScrollTo()
+            val input = node(tag.removePrefix("remember_") + "_password").getUnclippedBoundsInRoot()
+            val target = control.getUnclippedBoundsInRoot()
+            assertTrue(target.left >= input.left && target.right <= input.right &&
+                target.top >= input.top && target.bottom <= input.bottom)
             automation.waitForIdle(300, 5_000)
             control.assertIsDisplayed().assertIsEnabled()
             if (to) control.assertIsOff() else control.assertIsOn()
@@ -221,8 +225,12 @@ class NearbyPublicPhotoUiTest {
                 val resources = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
                     setLocale(Locale.forLanguageTag(lang))
                 })
-                compose.onNodeWithTag("nearby_remember_receive").assertTextEquals(
-                    resources.getString(com.affilemanager.app.R.string.nearby_remember_password))
+                val remember = compose.onNodeWithTag("nearby_remember_receive")
+                    .assertContentDescriptionEquals(resources.getString(com.affilemanager.app.R.string.nearby_remember_password))
+                val box = compose.onNodeWithTag("nearby_receive_password").getUnclippedBoundsInRoot()
+                val action = remember.getUnclippedBoundsInRoot()
+                assertTrue(action.left >= box.left && action.right <= box.right &&
+                    action.top >= box.top && action.bottom <= box.bottom)
                 toggle.performScrollTo().assertIsDisplayed().assertIsOn()
                 compose.waitForIdle()
                 val slider = compose.onNodeWithTag("nearby_receive_concurrency").getUnclippedBoundsInRoot()

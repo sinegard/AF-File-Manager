@@ -36,6 +36,9 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.util.Collections
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 
 enum class LanTransferStatus { STOPPED, STARTING, RUNNING, ERROR }
 enum class LanTransferProtocol { WEB, FTP, WEBDAV }
@@ -59,6 +62,8 @@ data class LanTransferState(
     val pendingSenders: List<NearbySenderRequest> = emptyList(),
     val fileConflicts: NearbyFileConflicts? = null,
     val receiveSessionId: String? = null,
+    val directReceive: Boolean = false,
+    val manualPassword: Boolean = false,
 ) {
     override fun toString(): String =
         "LanTransferState(status=$status, protocol=$protocol, phoneReceiver=$phoneReceiver, groupMode=$groupMode)"
@@ -105,8 +110,10 @@ object LanTransferController {
         groupBanner: ByteArray? = null,
         groupBannerHigh: ByteArray? = null,
         phoneReceiver: Boolean = false,
+        createDirectGroup: Boolean = false,
     ) {
-        if (bindAddress == null) WifiDirectController.stop(context)
+        require(!createDirectGroup || (phoneReceiver && !groupMode && protocol == LanTransferProtocol.WEB && bindAddress == null))
+        if (bindAddress == null && !createDirectGroup) WifiDirectController.stop(context)
         if (!groupMode) NearbyGroupController.sessionStopped()
         val validatedOptions = options.validated(protocol)
         val intent = Intent(context, LanTransferService::class.java)
@@ -130,6 +137,7 @@ object LanTransferController {
             .putExtra("group_banner_bytes", groupBanner?.also { NearbyGroupBanner.validate(it) })
             .putExtra("group_banner_high_bytes", groupBannerHigh?.also { NearbyGroupBanner.validate(it, true) })
             .putExtra("phone_receiver", phoneReceiver)
+            .putExtra("create_direct_group", createDirectGroup)
         ContextCompat.startForegroundService(context, intent)
     }
 
@@ -338,6 +346,9 @@ class LanTransferService : Service() {
             anonymous = intent.getBooleanExtra(EXTRA_ANONYMOUS, false),
         )
         val groupMode = intent.getBooleanExtra(EXTRA_GROUP_MODE, false) && phoneReceiver
+        val quickStart = phoneReceiver && !groupMode && intent.getBooleanExtra("create_direct_group", false)
+        val directReceive = quickStart || (phoneReceiver && !groupMode && intent.hasExtra("bind_address") &&
+            intent.getStringExtra("bind_address") != null)
         val receiverName = intent.getStringExtra(EXTRA_RECEIVER_NAME).orEmpty()
             .filterNot(Char::isISOControl)
             .take(NearbyPairing.MAX_NAME_LENGTH)
@@ -373,6 +384,7 @@ class LanTransferService : Service() {
                 anonymous = options.anonymous,
                 groupMode = groupMode,
                 phoneReceiver = phoneReceiver,
+                directReceive = directReceive,
                 message = "Ieškomas privatus vietinio tinklo adresas",
             ),
         )
@@ -398,6 +410,7 @@ class LanTransferService : Service() {
             val typeDestinations = if (phoneReceiver) emptyMap() else receiveConfiguration.approvedDestinations(approvedRoots)
             require(root.isDirectory && root.canRead()) { "Pasirinktas katalogas nepasiekiamas" }
             val preferred = intent.getStringExtra("bind_address")
+            require(!quickStart || preferred != null) { "Wi-Fi Direct gavimo paleisti nepavyko" }
             val address = if (preferred == null) privateLanAddress() else {
                 require(NearbyPairing.isPrivateIpv4(preferred)) { "Gavimo adresas turi būti privatus IPv4 adresas" }
                 val requested = InetAddress.getByName(preferred)
@@ -515,6 +528,8 @@ class LanTransferService : Service() {
                     expiresAtMillis = session.expiresAtMillis,
                     phoneReceiver = phoneReceiver,
                     receiveSessionId = receiveSessionId.takeIf { phoneReceiver },
+                    directReceive = directReceive,
+                    manualPassword = phoneReceiver && options.password.isNotBlank(),
                     fileConflicts = fileConflicts,
                     pendingSenders = candidate?.pendingNearbySenders().orEmpty(),
                     message = "Serveris pasiekiamas tik pasirinktame privačiame tinkle",
@@ -535,23 +550,26 @@ class LanTransferService : Service() {
                 advertiser = NearbyDeviceAdvertiser(this) { error ->
                     LanTransferController.publish(LanTransferController.state.value.copy(discoveryError = error))
                 }.also { it.start(NearbyPairing.create(session.address, session.port, session.code, receiverName),
-                    receiverName, groupName.takeIf { groupMode && invitation == null }) }
+                    receiverName, groupName.takeIf { groupMode && invitation == null }, options.password.isNotBlank()) }
             }
             startAsForeground(runningNotification(session), phoneReceiver)
             if (fileConflicts != null) {
                 conflictNotice?.cancel()
                 conflictNotice = serviceScope.launch {
-                    var showingConflict = false
-                    fileConflicts.current.collect { prompt ->
-                        if ((prompt != null) == showingConflict) return@collect
-                        showingConflict = prompt != null
+                    combine(fileConflicts.current, LanTransferController.state) { prompt, state ->
+                        when {
+                            state.pendingSenders.isNotEmpty() -> "Leisti šiam siuntėjui siųsti failus iki atsijungimo?"
+                            prompt == null -> null
+                            prompt.existingSize != null -> "Toks pavadinimas jau naudojamas"
+                            else -> "Pabandykite kitą pavadinimą"
+                        }
+                    }.distinctUntilChanged().collect { prompt ->
                         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
                             android.content.pm.PackageManager.PERMISSION_GRANTED) return@collect
                         synchronized(serverLock) {
                             if (generation.get() != requestGeneration || LanTransferController.state.value.fileConflicts !== fileConflicts) return@collect
                             // The lock screen never needs a sender, path or file name.
-                            val label = if (prompt != null) UiTranslator.translate(
-                                if (prompt.existingSize != null) "Toks pavadinimas jau naudojamas" else "Pabandykite kitą pavadinimą",
+                            val label = if (prompt != null) UiTranslator.translate(prompt,
                                 appLanguageContext().resources.configuration.locales[0].language) else session.url
                             runCatching { getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, runningNotification(session, label)) }
@@ -584,7 +602,30 @@ class LanTransferService : Service() {
             stopSelf()
         } }
         }
-        if (phoneReceiver) startup = serviceScope.launch { kotlinx.coroutines.runInterruptible { startWork() } } else startWork()
+        if (phoneReceiver) startup = serviceScope.launch {
+            if (quickStart) {
+                val wifi = kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                    val attempt = WifiDirectAttempt(this@LanTransferService)
+                    if (!attempt.start()) return@withContext null
+                    WifiDirectController.state.first {
+                        it.status != WifiDirectStatus.CREATING_GROUP
+                    }.takeIf { attempt.current }
+                }
+                val address = wifi?.groupOwnerAddress
+                if (wifi?.status != WifiDirectStatus.CONNECTED || !wifi.isGroupOwner || address.isNullOrBlank()) {
+                    synchronized(serverLock) {
+                        if (generation.get() == requestGeneration) {
+                            LanTransferController.publish(LanTransferState(status = LanTransferStatus.ERROR,
+                                message = wifi?.message ?: "Wi-Fi Direct šiuo metu užimtas"))
+                            stopSelf(startId)
+                        }
+                    }
+                    return@launch
+                }
+                intent.putExtra("bind_address", address)
+            }
+            kotlinx.coroutines.runInterruptible { startWork() }
+        } else startWork()
         return START_NOT_STICKY
     }
 

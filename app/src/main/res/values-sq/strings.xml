@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Merr</string>
     <string name="nearby_find_devices">AF · Pajisjet pranë</string>
     <string name="nearby_open_file">AF · Hap</string>
+    <string name="nearby_confirm_match">Kodet në të dy telefonat përputhen</string>
 </resources>

@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Ricevi</string>
     <string name="nearby_find_devices">AF · Proksimaj aparatoj</string>
     <string name="nearby_open_file">AF · Malfermi</string>
+    <string name="nearby_confirm_match">La kodoj sur ambaŭ telefonoj estas samaj</string>
 </resources>

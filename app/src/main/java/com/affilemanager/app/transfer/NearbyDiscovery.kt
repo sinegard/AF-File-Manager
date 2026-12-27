@@ -19,7 +19,17 @@ data class NearbyDiscoveredDevice(
     val host: String,
     val port: Int,
     val groupName: String? = null,
+    val certificatePin: String? = null,
 ) {
+    // NSD is unauthenticated. Only use this public key after an out-of-band comparison;
+    // a copied invitation carries its own pin and never trusts an advertised replacement.
+    internal fun withPassword(password: String, confirmedPin: String?): NearbyPairing {
+        val pin = requireNotNull(certificatePin)
+        require(confirmedPin == pin && NearbyTls.validPin(pin))
+        requireNotNull(validateRequestedSecret(password))
+        return NearbyPairing.create(host, port, "$password.$pin", receiverName)
+    }
+
     /** Discovery supplies an address, never a fabricated or broadcast credential. */
     fun withPrivateCode(code: String): NearbyPairing {
         if (!code.trimStart().startsWith("${NearbyPairing.SCHEME}://")) {
@@ -51,12 +61,16 @@ internal object NearbyDiscoveryPayload {
         return label
     }
 
-    fun attributes(pairing: NearbyPairing, receiverName: String, deviceName: String, groupName: String? = null): Map<String, ByteArray> = mapOf(
+    fun attributes(pairing: NearbyPairing, receiverName: String, deviceName: String, groupName: String? = null,
+        manualPassword: Boolean = false): Map<String, ByteArray> = mapOf(
         "v" to "3".toByteArray(StandardCharsets.UTF_8),
         "name" to attributeText(receiverName),
         "device" to attributeText(deviceName),
         "host" to pairing.host.toByteArray(StandardCharsets.US_ASCII),
-    ) + if (groupName.isNullOrBlank()) emptyMap() else mapOf("group" to attributeText(groupName))
+    ) + (if (groupName.isNullOrBlank()) emptyMap() else mapOf("group" to attributeText(groupName))) +
+        (if (manualPassword && NearbyTls.hasPin(pairing.code))
+            mapOf("tls" to pairing.code.substringAfterLast('.').toByteArray(StandardCharsets.US_ASCII))
+        else emptyMap())
 
     fun decode(
         serviceName: String,
@@ -83,6 +97,7 @@ internal object NearbyDiscoveryPayload {
             deviceName = device.ifBlank { "Android" },
             host = host,
             port = port,
+            certificatePin = attributes["tls"]?.let { text(attributes, "tls").also { pin -> require(NearbyTls.validPin(pin)) } },
             groupName = attributes["group"]?.let { clean(text(attributes, "group"), NearbyGroupInvite.MAX_GROUP_NAME_LENGTH) }?.takeIf(String::isNotBlank),
         )
     }.getOrNull()
@@ -113,13 +128,13 @@ class NearbyDeviceAdvertiser(context: Context, private val onError: (String) -> 
     private var listener: NsdManager.RegistrationListener? = null
 
     @Synchronized
-    fun start(pairing: NearbyPairing, receiverName: String, groupName: String? = null) {
+    fun start(pairing: NearbyPairing, receiverName: String, groupName: String? = null, manualPassword: Boolean = false) {
         stop()
         val info = NsdServiceInfo().apply {
             serviceName = NearbyDiscoveryPayload.serviceLabel(receiverName)
             serviceType = NearbyDiscoveryPayload.SERVICE_TYPE
             port = pairing.port
-            NearbyDiscoveryPayload.attributes(pairing, receiverName, deviceLabel(), groupName).forEach { (key, value) ->
+            NearbyDiscoveryPayload.attributes(pairing, receiverName, deviceLabel(), groupName, manualPassword).forEach { (key, value) ->
                 setAttribute(key, value.toString(StandardCharsets.UTF_8))
             }
         }

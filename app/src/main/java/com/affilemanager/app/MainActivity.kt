@@ -36,6 +36,37 @@ data class IncomingShareRequest(
     val entry: NearbyEntry = NearbyEntry.SEND,
 )
 
+@Suppress("DEPRECATION")
+internal fun Intent.toIncomingShareRequest(context: Context): IncomingShareRequest? {
+    if (NearbyShortcuts.fromTile(context, this)) {
+        return IncomingShareRequest(emptyList(), null, entry = NearbyEntry.RECEIVE)
+    }
+    if (component?.className == NearbyShortcuts.OPEN) return null
+    if (action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return null
+    val discover = component?.className == NearbyShortcuts.DISCOVER
+    val candidates = sequence {
+        if (action == Intent.ACTION_SEND) {
+            (getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)?.let { yield(it) }
+        } else {
+            getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.forEach { yield(it) }
+        }
+        clipData?.let { clips ->
+            repeat(clips.itemCount) { index -> clips.getItemAt(index).uri?.let { yield(it) } }
+        }
+        data?.let { yield(it) }
+    }
+    return try {
+        val accepted = com.affilemanager.app.core.ExternalShareRules.collect(candidates, Uri::toString) {
+            it.scheme == ContentResolver.SCHEME_CONTENT || (!discover && it.scheme == ContentResolver.SCHEME_FILE)
+        }
+        accepted.takeIf(List<Uri>::isNotEmpty)?.let {
+            IncomingShareRequest(it, type, entry = if (discover) NearbyEntry.DISCOVER else NearbyEntry.SEND)
+        }
+    } catch (failure: IllegalArgumentException) {
+        IncomingShareRequest(emptyList(), type, failure.message)
+    }
+}
+
 class MainActivity : AppCompatActivity() {
     private val pendingViewRequest = mutableStateOf<IncomingViewRequest?>(null)
     private val pendingShareRequest = mutableStateOf<IncomingShareRequest?>(null)
@@ -58,7 +89,7 @@ class MainActivity : AppCompatActivity() {
         AppLanguageManager.ensureEnglishDefault(this)
         super.onCreate(savedInstanceState)
         pendingViewRequest.value = intent.toIncomingViewRequest()
-        pendingShareRequest.value = intent.toIncomingShareRequest()?.takeUnless {
+        pendingShareRequest.value = intent.toIncomingShareRequest(this)?.takeUnless {
             savedInstanceState != null && it.entry == NearbyEntry.RECEIVE
         }
         pendingBenchmarkRequest.value = intent.toBenchmarkRequest()
@@ -155,7 +186,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingViewRequest.value = intent.toIncomingViewRequest()
-        pendingShareRequest.value = intent.toIncomingShareRequest()
+        pendingShareRequest.value = intent.toIncomingShareRequest(this)
         pendingBenchmarkRequest.value = intent.toBenchmarkRequest()
         pendingWidgetRequest.value = com.affilemanager.app.widgets.AfWidgetProvider.request(this, intent)
         pendingStorageRefresh.value = intent.action in storageChangeActions
@@ -208,37 +239,6 @@ class MainActivity : AppCompatActivity() {
         val viewUri = data ?: return null
         if (viewUri.scheme !in setOf("content", "file")) return null
         return IncomingViewRequest(viewUri, type)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun Intent.toIncomingShareRequest(): IncomingShareRequest? {
-        if (NearbyShortcuts.fromTile(this@MainActivity, this)) {
-            return IncomingShareRequest(emptyList(), null, entry = NearbyEntry.RECEIVE)
-        }
-        if (component?.className == NearbyShortcuts.OPEN) return null
-        if (action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return null
-        val discover = component?.className == NearbyShortcuts.DISCOVER
-        val candidates = sequence {
-            if (action == Intent.ACTION_SEND) {
-                (getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)?.let { yield(it) }
-            } else {
-                getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.forEach { yield(it) }
-            }
-            clipData?.let { clips ->
-                repeat(clips.itemCount) { index -> clips.getItemAt(index).uri?.let { yield(it) } }
-            }
-            data?.let { yield(it) }
-        }
-        return try {
-            val accepted = com.affilemanager.app.core.ExternalShareRules.collect(candidates, Uri::toString) {
-                it.scheme == ContentResolver.SCHEME_CONTENT || (!discover && it.scheme == ContentResolver.SCHEME_FILE)
-            }
-            accepted.takeIf(List<Uri>::isNotEmpty)?.let {
-                IncomingShareRequest(it, type, entry = if (discover) NearbyEntry.DISCOVER else NearbyEntry.SEND)
-            }
-        } catch (failure: IllegalArgumentException) {
-            IncomingShareRequest(emptyList(), type, failure.message)
-        }
     }
 
     private fun Intent.toBenchmarkRequest(): BenchmarkRequest? {

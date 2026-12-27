@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · பெறு</string>
     <string name="nearby_find_devices">AF · அருகிலுள்ள சாதனங்கள்</string>
     <string name="nearby_open_file">AF · திற</string>
+    <string name="nearby_confirm_match">இரண்டு ஃபோன்களிலும் குறியீடுகள் ஒரே மாதிரியாக உள்ளன</string>
 </resources>

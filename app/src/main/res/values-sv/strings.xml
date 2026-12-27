@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Ta emot</string>
     <string name="nearby_find_devices">AF · Enheter i närheten</string>
     <string name="nearby_open_file">AF · Öppna</string>
+    <string name="nearby_confirm_match">Koderna på båda telefonerna matchar</string>
 </resources>

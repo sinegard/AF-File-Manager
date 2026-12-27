@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Terima</string>
     <string name="nearby_find_devices">AF · Perangkat di sekitar</string>
     <string name="nearby_open_file">AF · Buka</string>
+    <string name="nearby_confirm_match">Kode di kedua ponsel sama</string>
 </resources>

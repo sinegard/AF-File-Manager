@@ -1,20 +1,17 @@
 package com.affilemanager.app.ui.screens
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.affilemanager.app.ui.localization.interfaceString
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.affilemanager.app.AFFileManagerApplication
 import com.affilemanager.app.R
@@ -89,15 +86,18 @@ internal fun NearbyRememberPassword(field: NearbyPasswordField) {
     val label = interfaceString(R.string.nearby_remember_password)
     val valid = runCatching { validateRequestedSecret(field.input.value) }.getOrNull() != null
     val enabled = !field.busy && (field.saved || valid)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("nearby_remember_" + field.use.name.lowercase())
-            .toggleable(value = field.saved, enabled = enabled, role = Role.Checkbox, onValueChange = field::toggle),
-        verticalAlignment = Alignment.CenterVertically,
+    IconToggleButton(
+        checked = field.saved,
+        onCheckedChange = field::toggle,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp).testTag("nearby_remember_" + field.use.name.lowercase()),
     ) {
-        Checkbox(field.saved, onCheckedChange = null, enabled = enabled)
-        Text(label,
-            modifier = Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
+        Icon(if (field.saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, contentDescription = label)
     }
+}
+
+@Composable
+internal fun NearbyPasswordFailure(field: NearbyPasswordField) {
     if (field.failed) LText("Veiksmas nepavyko", color = MaterialTheme.colorScheme.error,
         modifier = Modifier.testTag("nearby_password_error"))
 }

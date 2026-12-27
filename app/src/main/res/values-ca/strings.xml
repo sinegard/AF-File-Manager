@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Rep</string>
     <string name="nearby_find_devices">AF · Dispositius propers</string>
     <string name="nearby_open_file">AF · Obre</string>
+    <string name="nearby_confirm_match">Els codis dels dos telèfons coincideixen</string>
 </resources>

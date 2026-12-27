@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Derbyn</string>
     <string name="nearby_find_devices">AF · Dyfeisiau cyfagos</string>
     <string name="nearby_open_file">AF · Agor</string>
+    <string name="nearby_confirm_match">Mae’r codau ar y ddwy ffôn yn cyfateb</string>
 </resources>

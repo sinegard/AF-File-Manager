@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · গ্রহণ করুন</string>
     <string name="nearby_find_devices">AF · কাছাকাছি ডিভাইস</string>
     <string name="nearby_open_file">AF · খুলুন</string>
+    <string name="nearby_confirm_match">দুই ফোনের কোড মিলেছে</string>
 </resources>

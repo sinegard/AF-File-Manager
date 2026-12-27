@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Vastaanota</string>
     <string name="nearby_find_devices">AF · Lähellä olevat laitteet</string>
     <string name="nearby_open_file">AF · Avaa</string>
+    <string name="nearby_confirm_match">Molempien puhelimien koodit täsmäävät</string>
 </resources>

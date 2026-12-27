@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Taka á móti</string>
     <string name="nearby_find_devices">AF · Tæki í nágrenninu</string>
     <string name="nearby_open_file">AF · Opna</string>
+    <string name="nearby_confirm_match">Kóðarnir í báðum símum eru eins</string>
 </resources>

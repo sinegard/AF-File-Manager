@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Motta</string>
     <string name="nearby_find_devices">AF · Enheter i nærheten</string>
     <string name="nearby_open_file">AF · Åpne</string>
+    <string name="nearby_confirm_match">Kodene på begge telefonene er like</string>
 </resources>

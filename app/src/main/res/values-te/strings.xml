@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · స్వీకరించు</string>
     <string name="nearby_find_devices">AF · సమీప పరికరాలు</string>
     <string name="nearby_open_file">AF · తెరవండి</string>
+    <string name="nearby_confirm_match">రెండు ఫోన్‌లలోని కోడ్‌లు సరిపోలుతున్నాయి</string>
 </resources>

@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · 受信</string>
     <string name="nearby_find_devices">AF · 付近のデバイス</string>
     <string name="nearby_open_file">AF · 開く</string>
+    <string name="nearby_confirm_match">両方のスマートフォンのコードが一致しています</string>
 </resources>

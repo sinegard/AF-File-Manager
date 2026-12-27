@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Tumanggap</string>
     <string name="nearby_find_devices">AF · Mga kalapit na device</string>
     <string name="nearby_open_file">AF · Buksan</string>
+    <string name="nearby_confirm_match">Magkapareho ang mga code sa dalawang telepono</string>
 </resources>

@@ -25,4 +25,5 @@
     <string name="nearby_receive_tile">AF · Ontvang</string>
     <string name="nearby_find_devices">AF · Toestelle naby</string>
     <string name="nearby_open_file">AF · Maak oop</string>
+    <string name="nearby_confirm_match">Die kodes op albei fone stem ooreen</string>
 </resources>
